@@ -4,6 +4,7 @@ import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 import com.danielomari.pixeleditor.util.tools.InsertTool;
 import com.danielomari.pixeleditor.util.tools.SelectTool;
+import com.danielomari.pixeleditor.util.tools.ShapeTool;
 
 import java.io.File;
 
@@ -20,6 +21,7 @@ public final class FileActions {
     public static void newDocument() {
         if (!SafeExit.confirmDiscardOrSave("Save your changes before starting a new file?")) return;
         SelectTool.getInstance().clearSelection();
+        ShapeTool.cancelPending();
         CanvasPanel.getInstance().clearCanvas();
         Save.getResetSave();
         Project.forget();

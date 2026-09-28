@@ -5,6 +5,7 @@ import com.danielomari.pixeleditor.layers.LayerStack;
 import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 import com.danielomari.pixeleditor.util.tools.SelectTool;
+import com.danielomari.pixeleditor.util.tools.ShapeTool;
 import com.danielomari.pixeleditor.util.tools.TextTool;
 
 import javax.imageio.ImageIO;
@@ -75,7 +76,7 @@ public final class Project {
     // Write to a temporary file first and move it into place, so a failed save
     // can never corrupt an existing project.
     private static boolean write(File file) {
-        SelectTool.getInstance().commitSelection(); // include a floating selection
+        CanvasPanel.getInstance().commitFloatingEdits(); // include a live shape / floating selection
         LayerStack stack = CanvasPanel.getInstance().getLayers();
         List<Layer> layers = stack.layers();
         File temp = new File(file.getAbsolutePath() + ".tmp");
@@ -183,6 +184,7 @@ public final class Project {
             // re-editable text and undo history (undoing into a different
             // document would corrupt it).
             SelectTool.getInstance().clearSelection();
+            ShapeTool.cancelPending();
             TextTool.forgetCommittedText();
             CanvasPanel canvas = CanvasPanel.getInstance();
             canvas.getLayers().loadFrom(w, h, loaded, active);

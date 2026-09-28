@@ -57,7 +57,7 @@ public class Help {
         JPanel horizontalBar = new JPanel(new GridLayout(1, buttons.length));
         for (String label : buttons) {
             JButton btn = new JButton(label);
-            btn.setFont(new Font("Comic Sans", Font.BOLD, 14));
+            btn.setFont(btn.getFont().deriveFont(Font.BOLD));
             btn.addActionListener(e -> updateInstructions(label));
             horizontalBar.add(btn);
         }
@@ -99,8 +99,8 @@ public class Help {
                     + "<ul>"
                     + "<li><b>Canvas Size</b>: set the document size by hand or from a preset (e.g. 1920 x 1080). Resizing keeps your layers, anchored top-left.</li>"
                     + "<li><b>Auto Save</b>: every 5 minutes, re-save unsaved changes to the file you last saved to.</li>"
+                    + "<li><b>Dark Theme</b> / <b>Pixel Grid</b>: switch the dark theme and the pixel grid on or off (the grid shows from 800% zoom; <b>G</b> toggles it too).</li>"
                     + "<li><b>Reset Layout</b>: restore the tool / colour / layers panels to their default sizes.</li>"
-                    + "<li><b>Exit</b>: close the editor.</li>"
                     + "<li><b>Help</b>: open this window (also <b>Ctrl + H</b>).</li>"
                     + "</ul></div></html>";
 
@@ -125,7 +125,9 @@ public class Help {
                     + "<h3>Undo</h3>"
                     + "<ul>"
                     + "<li>Reverts the last action (<b>Ctrl + Z</b>).</li>"
-                    + "<li>Covers strokes, shapes, text, fills, and layer add / delete / duplicate / merge.</li>"
+                    + "<li>Covers strokes, shapes, text, fills, selections, and layer delete / duplicate / merge.</li>"
+                    + "<li>While a new shape is still live, each move / resize / rotate is its own step.</li>"
+                    + "<li>The history keeps the last 100 steps.</li>"
                     + "</ul></div></html>";
 
             case "Redo":
@@ -138,10 +140,10 @@ public class Help {
             case "Exit":
                 return "<html><div style='padding: 10px;'>"
                     + "<h3>Exit</h3>"
-                    + "<ol>"
-                    + "<li>Click <b>Exit</b> (or press <b>Ctrl + Q</b>).</li>"
-                    + "<li>Choose whether to save before closing.</li>"
-                    + "</ol></div></html>";
+                    + "<ul>"
+                    + "<li>Close the window, or press <b>Ctrl + Q</b>.</li>"
+                    + "<li>If there are unsaved changes (the title shows <b>*</b>), choose <b>Save</b>, <b>Don't Save</b> or <b>Cancel</b>.</li>"
+                    + "</ul></div></html>";
 
             case "Brush":
                 return "<html><div style='padding: 10px;'>"
@@ -152,6 +154,8 @@ public class Help {
                     + "<li><b>Brush type</b>: Natural, Spray, Dotted, or Oil.</li>"
                     + "<li><b>Size</b>: a continuous slider up to <b>300 px</b>.</li>"
                     + "<li><b>Opacity</b>: how strong the whole stroke is.</li>"
+                    + "<li><b>Mirror</b>: repeat every stroke across the centre of the canvas (left / right, top / bottom, or four-way). "
+                    + "The mirror lines are shown on the canvas. Shared with the Pencil and Eraser.</li>"
                     + "</ul>"
                     + "<p>A <b>ring at the cursor</b> previews the exact brush size. Draw with the left mouse button; the current colour comes from the Colour panel.</p>"
                     + "</div></html>";
@@ -163,6 +167,7 @@ public class Help {
                     + "<ul>"
                     + "<li>A <b>hard-edged</b> stroke (no soft anti-aliasing), good for crisp lines.</li>"
                     + "<li><b>Size</b> slider up to <b>200 px</b>, plus an <b>Opacity</b> slider.</li>"
+                    + "<li><b>Mirror</b>: symmetric drawing, as for the Brush.</li>"
                     + "<li>The cursor ring shows the current size.</li>"
                     + "</ul></div></html>";
 
@@ -173,6 +178,7 @@ public class Help {
                     + "<ul>"
                     + "<li>Erases to <b>transparent</b> on the active layer, revealing the layers (or checkerboard) beneath - it does not paint white.</li>"
                     + "<li><b>Size</b> slider up to <b>400 px</b>; the cursor ring shows the size.</li>"
+                    + "<li><b>Mirror</b>: erases symmetrically, as for the Brush.</li>"
                     + "</ul></div></html>";
 
             case "Eyedropper":
@@ -193,6 +199,9 @@ public class Help {
                     + "<li>Pick a hue on the bar, then a shade in the <b>HSV square</b> (Photoshop-style).</li>"
                     + "<li>The <b>current colour</b> is shown, along with a row of <b>recent colours</b>.</li>"
                     + "<li><b>Custom...</b> opens the full system colour chooser.</li>"
+                    + "<li><b>Palette</b>: click a swatch to use it. <b>+</b> adds the current colour, right-click a swatch to remove it, "
+                    + "<b>Import</b> loads a Lospec <b>.hex</b> palette (lospec.com/palette-list) and <b>Reset</b> restores the default. "
+                    + "Your palette is remembered between sessions.</li>"
                     + "<li>The chosen colour is used by the Brush, Pencil, Shape, Text and Fill tools.</li>"
                     + "</ul></div></html>";
 
@@ -203,11 +212,25 @@ public class Help {
                     + "<p><b>Shapes</b>: Rectangle, Circle, Line, Triangle, Pentagon, Hexagon.</p>"
                     + "<ul>"
                     + "<li>Choose the shape and set the <b>stroke width</b>.</li>"
+                    + "<li><b>Style</b>: <b>Outline</b>, <b>Filled</b>, or <b>Outline + fill</b> (the outline uses the current colour, "
+                    + "the inside the fill colour from the swatch next to it).</li>"
                     + "<li>Drag from one corner to the opposite corner. A dashed box shows the area you are sizing, "
                     + "and a label next to the cursor shows the exact size in pixels.</li>"
                     + "<li>Hold <b>Shift</b> (or tick <b>Keep proportions</b>) for regular shapes: squares, circles, "
                     + "equal-sided polygons, and lines snapped to 45 degrees.</li>"
                     + "<li>Hold <b>Alt</b> (or tick <b>Draw from centre</b>) to grow the shape out from where you pressed.</li>"
+                    + "</ul>"
+                    + "<p><b>Adjusting a shape</b></p>"
+                    + "<p>A new shape stays editable until you place it:</p>"
+                    + "<ul>"
+                    + "<li>Drag inside it to move it, or nudge it with the <b>arrow keys</b> (Shift = 10 px).</li>"
+                    + "<li>Drag a square handle to resize it (Shift keeps the proportions on corners).</li>"
+                    + "<li>Drag the round handle above it to rotate it (Shift snaps to 15 degree steps).</li>"
+                    + "<li>A line has a handle on each end instead: drag either end (Shift snaps to 45 degrees).</li>"
+                    + "<li>Changing the stroke, shape or colour updates it.</li>"
+                    + "<li><b>Ctrl + Z</b> steps back one adjustment at a time; undoing past the start removes the shape.</li>"
+                    + "<li><b>Enter</b>, clicking away, or switching tools places it (then it's one undo step). "
+                    + "<b>Esc</b> or <b>Delete</b> discards it.</li>"
                     + "</ul></div></html>";
 
             case "Select":

@@ -25,8 +25,12 @@ public abstract class LayerSnapshotCommand implements Command {
     private boolean noChange;
 
     LayerSnapshotCommand(CanvasPanel canvas) {
+        this(canvas, canvas.getActiveLayer());
+    }
+
+    LayerSnapshotCommand(CanvasPanel canvas, Layer layer) {
         this.canvas = canvas;
-        this.layer = canvas.getActiveLayer();
+        this.layer = layer;
     }
 
     void captureBefore() {

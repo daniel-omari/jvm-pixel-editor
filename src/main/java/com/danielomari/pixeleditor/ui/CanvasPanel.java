@@ -20,6 +20,7 @@ import com.danielomari.pixeleditor.layers.Layer;
 import com.danielomari.pixeleditor.layers.LayerStack;
 import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.commands.ResizeCanvasCommand;
+import com.danielomari.pixeleditor.util.Symmetry;
 
 
 // The drawing surface: owns the layer stack, paints the composited document, and routes mouse / wheel / pan input to the active tool.
@@ -73,6 +74,8 @@ public class CanvasPanel extends JPanel {
 
         setTool(selectTool);
 
+        Symmetry.addListener(this::repaint); // show / hide the mirror lines
+
         KeyBindings keyBindings = new KeyBindings(instance);
         keyBindings.createKeyBinds();
         keyBindings.createShortcutKeyBinds();
@@ -102,6 +105,14 @@ public class CanvasPanel extends JPanel {
 
     public Layer getActiveLayer() {
         return layers.active();
+    }
+
+    // Place everything that is still floating (a live shape, a moved / pasted
+    // selection) onto its layer. Used before saving and before the active
+    // layer changes, so nothing is left out or lands on the wrong layer.
+    public void commitFloatingEdits() {
+        ShapeTool.commitPending();
+        SelectTool.getInstance().commitSelection();
     }
 
     // Clear the pixels a selection was lifted from. Upper layers become
@@ -269,6 +280,13 @@ public class CanvasPanel extends JPanel {
     // Switch the active tool: tear down the previous tool, wire up the new one,
     // then refresh the cursor. SelectTool is the fallback when null is passed.
     public void setTool(Tool tool) {
+        // Re-choosing the active tool (e.g. clicking Shape again to reopen its
+        // settings) must not reset it: that would place a live shape early.
+        if (tool != null && tool == currentTool) {
+            applyToolCursor();
+            if (onToolChanged != null) onToolChanged.accept(tool);
+            return;
+        }
         ShapeTool.deactivateShapeTool();
         Tool previousTool = currentTool;
 
@@ -329,6 +347,7 @@ public class CanvasPanel extends JPanel {
         } else if (currentTool instanceof TextTool) {
             setCursor(Cursor.getPredefinedCursor(Cursor.TEXT_CURSOR));
         } else if (currentTool instanceof EyedropperTool
+                || currentTool instanceof ShapeTool
                 || currentTool instanceof BrushTool
                 || currentTool instanceof PencilTool
                 || currentTool instanceof EraserTool) {
@@ -388,7 +407,9 @@ public class CanvasPanel extends JPanel {
 
             @Override
             public void mouseExited(MouseEvent e) {
-                if (hoverScreen != null && showsBrushRing()) repaint(ringBounds(hoverScreen));
+                if (hoverScreen != null && showsBrushRing()) {
+                    if (Symmetry.isOn()) repaint(); else repaint(ringBounds(hoverScreen));
+                }
                 hoverScreen = null;                 // hide the brush-size ring
             }
         };
@@ -416,8 +437,12 @@ public class CanvasPanel extends JPanel {
                 // Only repaint around the ring's old and new spots, not the
                 // whole document, so hovering stays cheap on big canvases.
                 if (showsBrushRing()) {
-                    if (previous != null) repaint(ringBounds(previous));
-                    repaint(ringBounds(hoverScreen));
+                    if (Symmetry.isOn()) {
+                        repaint(); // mirrored rings move in several places at once
+                    } else {
+                        if (previous != null) repaint(ringBounds(previous));
+                        repaint(ringBounds(hoverScreen));
+                    }
                 }
             }
         };
@@ -526,6 +551,8 @@ public class CanvasPanel extends JPanel {
                 g2d.setComposite(previous);
             }
 
+            drawSymmetryGuides(g2d, docW, docH);
+
             // Draw the selection overlay (box + handles). drawSelection applies
             // the centering offset itself, so it lines up with the document.
             if (selectionBounds != null && selectionBounds.width > 0 && selectionBounds.height > 0) {
@@ -594,15 +621,39 @@ public class CanvasPanel extends JPanel {
         double r = d / 2.0;
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        Ellipse2D ring = new Ellipse2D.Double(hoverScreen.x - r, hoverScreen.y - r, d, d);
-        // A dark + light pair so the ring is visible over any background.
-        g2.setStroke(new BasicStroke(2f));
-        g2.setColor(new Color(0, 0, 0, 140));
-        g2.draw(ring);
-        g2.setStroke(new BasicStroke(1f));
-        g2.setColor(new Color(255, 255, 255, 220));
-        g2.draw(ring);
+        // With Mirror on, also show the ring where each mirrored dab will land.
+        double offX = getRenderOffsetX(), offY = getRenderOffsetY();
+        double ix = (hoverScreen.x - offX) / currentZoomFactor;
+        double iy = (hoverScreen.y - offY) / currentZoomFactor;
+        int docW = getCanvasImage().getWidth(), docH = getCanvasImage().getHeight();
+        for (java.awt.geom.Point2D p : Symmetry.points(ix, iy, docW, docH)) {
+            double sx = offX + p.getX() * currentZoomFactor;
+            double sy = offY + p.getY() * currentZoomFactor;
+            Ellipse2D ring = new Ellipse2D.Double(sx - r, sy - r, d, d);
+            // A dark + light pair so the ring is visible over any background.
+            g2.setStroke(new BasicStroke(2f));
+            g2.setColor(new Color(0, 0, 0, 140));
+            g2.draw(ring);
+            g2.setStroke(new BasicStroke(1f));
+            g2.setColor(new Color(255, 255, 255, 220));
+            g2.draw(ring);
+        }
         g2.dispose();
+    }
+
+    // Dashed mirror lines through the centre of the document while a
+    // freehand tool is active and Mirror is on (drawn in document space).
+    private void drawSymmetryGuides(Graphics2D g, int docW, int docH) {
+        Symmetry.Mode mode = Symmetry.getMode();
+        if (mode == Symmetry.Mode.OFF || !showsBrushRing()) return;
+        Graphics2D guide = (Graphics2D) g.create();
+        float px = 1f / currentZoomFactor;
+        guide.setColor(new Color(0, 150, 255, 170));
+        guide.setStroke(new BasicStroke(px, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+                10f, new float[]{6 * px, 4 * px}, 0f));
+        if (mode.mirrorsX()) guide.draw(new java.awt.geom.Line2D.Double(docW / 2.0, 0, docW / 2.0, docH));
+        if (mode.mirrorsY()) guide.draw(new java.awt.geom.Line2D.Double(0, docH / 2.0, docW, docH / 2.0));
+        guide.dispose();
     }
 
     // Screen area covered by the brush ring at p (plus a margin for its stroke).

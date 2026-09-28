@@ -6,7 +6,7 @@ import com.danielomari.pixeleditor.ui.Icons;
 import com.danielomari.pixeleditor.PixelGraphicEditor;
 import com.danielomari.pixeleditor.util.FileActions;
 import com.danielomari.pixeleditor.util.Help;
-import com.danielomari.pixeleditor.util.SafeExit;
+import com.danielomari.pixeleditor.util.Symmetry;
 import com.danielomari.pixeleditor.util.tools.*;
 import com.formdev.flatlaf.FlatClientProperties;
 import javax.swing.*;
@@ -151,12 +151,12 @@ public class MenuBars {
         }
     }
 
-    // Top bar: flat toolbar-style buttons on the left, Exit on the right.
+    // Top bar: flat toolbar-style buttons. (Exit lives in the Home menu, on
+    // Ctrl+Q and on the window's close button.)
     public void createHorizontalMenuBar() {
         horizontalBar = new JPanel(new BorderLayout());
         horizontalBar.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
 
         HorizontalButtons menus = new HorizontalButtons();
         JButton home = barButton("Home", "Canvas size, auto-save, theme, grid, layout and help");
@@ -171,8 +171,6 @@ public class MenuBars {
         undo.addActionListener(e -> CommandManager.getInstance().undo());
         JButton redo = barButton("Redo", "Redo (Ctrl+Y)");
         redo.addActionListener(e -> CommandManager.getInstance().redo());
-        JButton exit = barButton("Exit", "Exit (Ctrl+Q)");
-        exit.addActionListener(e -> SafeExit.requestExit());
 
         left.add(home);
         left.add(file);
@@ -182,9 +180,7 @@ public class MenuBars {
         left.add(barSeparator());
         left.add(undo);
         left.add(redo);
-        right.add(exit);
         horizontalBar.add(left, BorderLayout.WEST);
-        horizontalBar.add(right, BorderLayout.EAST);
 
         // Undo / Redo are greyed out when there's nothing to undo / redo.
         Runnable syncHistory = () -> {
@@ -376,6 +372,15 @@ public class MenuBars {
         return row;
     }
 
+    // Mirror drawing, shared by Brush, Pencil and Eraser.
+    private static JComboBox<Symmetry.Mode> symmetryChooser() {
+        JComboBox<Symmetry.Mode> box = new JComboBox<>(Symmetry.Mode.values());
+        box.setSelectedItem(Symmetry.getMode());
+        box.setToolTipText("Mirror strokes across the centre of the canvas");
+        box.addActionListener(e -> Symmetry.setMode((Symmetry.Mode) box.getSelectedItem()));
+        return box;
+    }
+
     // Brush settings: style + size + opacity, in one floating panel.
     private void showBrushSettings(AbstractButton anchor) {
         JPanel panel = new JPanel(new GridLayout(0, 1, 6, 6));
@@ -396,6 +401,7 @@ public class MenuBars {
         JSlider opacity = new JSlider(0, 100, Math.round(BrushTool.getOpacity() * 100));
         opacity.addChangeListener(e -> BrushTool.setOpacity(opacity.getValue() / 100f));
         panel.add(labeledField("Opacity", opacity));
+        panel.add(labeledField("Mirror", symmetryChooser()));
 
         showToolDialog("Brush", anchor, panel);
     }
@@ -410,6 +416,7 @@ public class MenuBars {
         JSlider opacity = new JSlider(0, 100, Math.round(PencilTool.getOpacity() * 100));
         opacity.addChangeListener(e -> PencilTool.setOpacity(opacity.getValue() / 100f));
         panel.add(labeledField("Opacity", opacity));
+        panel.add(labeledField("Mirror", symmetryChooser()));
 
         showToolDialog("Pencil", anchor, panel);
     }
@@ -419,6 +426,7 @@ public class MenuBars {
         JPanel panel = new JPanel(new GridLayout(0, 1, 6, 6));
         panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         panel.add(labeledField("Size", sizeRow(400, EraserTool.getSize(), EraserTool::setSize)));
+        panel.add(labeledField("Mirror", symmetryChooser()));
         showToolDialog("Eraser", anchor, panel);
     }
 
@@ -438,6 +446,31 @@ public class MenuBars {
         stroke.addChangeListener(e -> shapeTool.setStrokeWidth(stroke.getValue()));
         panel.add(labeledField("Stroke", stroke));
 
+        // Outline / filled / both; the fill colour is used for "Outline + fill".
+        JComboBox<ShapeTool.FillStyle> style = new JComboBox<>(ShapeTool.FillStyle.values());
+        style.setSelectedItem(shapeTool.getFillStyle());
+        JButton fillColour = new JButton(" ");
+        fillColour.setToolTipText("Fill colour (for Outline + fill)");
+        fillColour.setBackground(shapeTool.getFillColour());
+        fillColour.setEnabled(shapeTool.getFillStyle() == ShapeTool.FillStyle.OUTLINE_FILL);
+        fillColour.addActionListener(e -> {
+            Color c = JColorChooser.showDialog(anchor, "Fill colour", shapeTool.getFillColour());
+            if (c != null) {
+                shapeTool.setFillColour(c);
+                fillColour.setBackground(c);
+            }
+        });
+        style.addActionListener(e -> {
+            ShapeTool.FillStyle chosen = (ShapeTool.FillStyle) style.getSelectedItem();
+            shapeTool.setFillStyle(chosen);
+            fillColour.setEnabled(chosen == ShapeTool.FillStyle.OUTLINE_FILL);
+        });
+        JPanel styleRow = new JPanel(new BorderLayout(6, 0));
+        styleRow.add(style, BorderLayout.CENTER);
+        fillColour.setPreferredSize(new Dimension(34, style.getPreferredSize().height));
+        styleRow.add(fillColour, BorderLayout.EAST);
+        panel.add(labeledField("Style", styleRow));
+
         // Also available while dragging: hold Shift / Alt.
         JCheckBox keep = new JCheckBox("Keep proportions (Shift)", shapeTool.isKeepProportions());
         keep.addActionListener(e -> shapeTool.setKeepProportions(keep.isSelected()));
@@ -445,6 +478,12 @@ public class MenuBars {
         JCheckBox centre = new JCheckBox("Draw from centre (Alt)", shapeTool.isDrawFromCenter());
         centre.addActionListener(e -> shapeTool.setDrawFromCenter(centre.isSelected()));
         panel.add(centre);
+
+        JLabel hint = new JLabel("<html>After drawing: drag to move, handles to resize or rotate<br>"
+                + "(Ctrl+Z steps back). Enter or click away to place, Esc to discard.</html>");
+        hint.setFont(hint.getFont().deriveFont(11f));
+        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
+        panel.add(hint);
         showToolDialog("Shape", anchor, panel);
     }
 

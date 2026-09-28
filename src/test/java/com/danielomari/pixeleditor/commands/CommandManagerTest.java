@@ -85,6 +85,21 @@ class CommandManagerTest {
         assertFalse(manager.isDirty(), "undoing back to the save point is clean again");
     }
 
+    // Placing a live shape swaps its adjustment steps for one step.
+    @Test
+    void dropTrailingRemovesMatchingStepsFromTheTopAndFromRedo() {
+        Command keep = step("keep");
+        manager.executeCommand(keep);
+        manager.executeCommand(step("live1"));
+        manager.executeCommand(step("live2"));
+        manager.undo(); // live2 moves to redo
+        manager.dropTrailing(c -> c != keep);
+        assertFalse(manager.canRedo());
+        manager.undo();
+        assertEquals(List.of("undo live2", "undo keep"), log);
+        assertFalse(manager.canUndo());
+    }
+
     @Test
     void markDirtyCoversNonUndoableChanges() {
         manager.markDirty();

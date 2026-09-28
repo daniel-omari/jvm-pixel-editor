@@ -116,7 +116,7 @@ public class LayersPanel extends JPanel {
     // Place any floating selection on its own layer BEFORE the active layer
     // changes; otherwise it would be dropped, or stamped onto the wrong layer.
     private void settleSelection() {
-        SelectTool.getInstance().commitSelection();
+        canvas.commitFloatingEdits();
     }
 
     // A layer change that isn't an undo step (add / reorder): settle the

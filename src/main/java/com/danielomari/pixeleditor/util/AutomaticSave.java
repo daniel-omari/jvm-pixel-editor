@@ -2,6 +2,7 @@ package com.danielomari.pixeleditor.util;
 
 import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.util.tools.SelectTool;
+import com.danielomari.pixeleditor.util.tools.ShapeTool;
 
 import javax.swing.Timer;
 
@@ -26,6 +27,7 @@ public class AutomaticSave {
         if (!CommandManager.getInstance().isDirty()) return;
         // Leave a selection that's being moved alone; try again next time.
         if (SelectTool.getInstance().getselectedContent() != null) return;
+        if (ShapeTool.hasPending()) return; // or a shape that's still being adjusted
         if (Project.getLastProjectFile() != null || Save.getLastSavedFile() != null) {
             FileActions.save();
         }

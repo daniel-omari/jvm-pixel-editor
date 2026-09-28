@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Undo/redo history plus "unsaved changes" tracking.
@@ -74,6 +75,19 @@ public class CommandManager {
         SelectTool.getInstance().clearSelection();
         CanvasPanel canvas = CanvasPanel.getInstance();
         if (canvas != null) canvas.repaint();
+    }
+
+    // Remove matching steps from the top of the undo history and anywhere in
+    // redo. Used when a live shape is placed or discarded: its individual
+    // adjustment steps are replaced by one step (or none).
+    public void dropTrailing(Predicate<Command> match) {
+        boolean changed = false;
+        while (!undoStack.isEmpty() && match.test(undoStack.peek())) {
+            undoStack.pop();
+            changed = true;
+        }
+        if (redoStack.removeIf(match)) changed = true;
+        if (changed) fireChanged();
     }
 
     public boolean canUndo() {

@@ -62,6 +62,12 @@ final class ShapeGeometry {
     // degrees; fromCenter mirrors the line through the anchor.
     static Line2D line(int ax, int ay, int cx, int cy,
                        boolean keepProportions, boolean fromCenter) {
+        return line((double) ax, (double) ay, (double) cx, (double) cy, keepProportions, fromCenter);
+    }
+
+    // Same, for a fractional anchor (the fixed end of a rotated live line).
+    static Line2D line(double ax, double ay, double cx, double cy,
+                       boolean keepProportions, boolean fromCenter) {
         double dx = cx - ax;
         double dy = cy - ay;
         if (keepProportions && (dx != 0 || dy != 0)) {

@@ -2,7 +2,6 @@ package com.danielomari.pixeleditor.util;
 
 import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
-import com.danielomari.pixeleditor.util.tools.SelectTool;
 
 import javax.imageio.ImageIO;
 import javax.swing.JFileChooser;
@@ -54,7 +53,7 @@ public class Save {
     }
 
     private static boolean write(File file, String format) {
-        SelectTool.getInstance().commitSelection(); // include a floating selection
+        CanvasPanel.getInstance().commitFloatingEdits(); // include a live shape / floating selection
         BufferedImage image = renderForSave(format);
         try {
             if (!ImageIO.write(image, format, file)) {

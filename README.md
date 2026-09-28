@@ -19,6 +19,8 @@ dark FlatLaf themes.
 - Text lives on its own re-editable layer
 
 **Drawing tools**, each with its own settings panel
+- Mirror drawing for Brush, Pencil and Eraser: left/right, top/bottom or
+  four-way symmetry across the centre of the canvas, with guide lines
 - Brush: four styles (natural, spray, dotted, oil), continuous size up to 300 px,
   stroke opacity, and a live cursor size-ring. Strokes are composited once at the
   chosen opacity so overlapping segments don't darken at the joints
@@ -26,13 +28,18 @@ dark FlatLaf themes.
 - Eraser: erases to transparency, size up to 400 px
 - Shape: rectangle, circle, line, triangle, pentagon, hexagon, with stroke width.
   Shift for regular shapes and 45-degree lines, Alt to draw from the centre,
-  a guide box and a live size readout while dragging
+  a guide box and a live size readout while dragging. Outline, filled, or
+  outline + fill (with its own fill colour). New shapes stay live until
+  placed: move, resize and rotate them with handles (Shift snaps rotation to
+  15 degrees), step back each adjustment with Ctrl+Z, or restyle them
 - Text: any installed font, adjustable size and style
 - Eyedropper with a loupe magnifier; fast scanline flood fill
 
 **Colour**
 - Photoshop-style HSV picker (saturation/value square + hue bar) docked in the UI
 - Current swatch, recent colours, and a full system chooser for custom colours
+- Palette panel: import [Lospec](https://lospec.com/palette-list) `.hex`
+  palettes, add or remove colours; the palette is remembered between sessions
 
 **Selection** (Kotlin)
 - Marquee select, move, resize, copy/cut/paste/delete, select-all, recolour region
@@ -120,7 +127,8 @@ with no extra tooling.
 - **Coordinates:** one source of truth (`screenToImage` / `imageToScreen`)
   folds zoom, pan, and centering, shared by the renderer and all tools.
 - **Tests:** a headless JUnit 5 suite covers the layer engine (stack
-  operations, compositing, resize), shape geometry, the flood fill, and
+  operations, compositing, resize), shape geometry and live-shape
+  transforms, mirror drawing, palette parsing, the flood fill, and
   undo history / unsaved-changes tracking, without needing a display.
 
 ## What I'd do next

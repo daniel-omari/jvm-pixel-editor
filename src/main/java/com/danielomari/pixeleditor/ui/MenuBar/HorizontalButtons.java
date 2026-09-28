@@ -7,7 +7,6 @@ import com.danielomari.pixeleditor.util.Configuration;
 import com.danielomari.pixeleditor.util.FileActions;
 import com.danielomari.pixeleditor.util.Help;
 import com.danielomari.pixeleditor.util.Project;
-import com.danielomari.pixeleditor.util.SafeExit;
 import com.danielomari.pixeleditor.util.Save;
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.themes.FlatMacDarkLaf;
@@ -16,8 +15,9 @@ import com.formdev.flatlaf.themes.FlatMacLightLaf;
 import javax.swing.*;
 import java.awt.*;
 
-// Top-bar popups: Home (canvas size, auto-save, theme, grid, layout, help,
-// exit) and File (new / open / save for images and projects).
+// Top-bar popups: Home (canvas size, auto-save, theme, grid, layout, help)
+// and File (new / open / save for images and projects). Exit is the window's
+// close button or Ctrl+Q.
 public class HorizontalButtons {
     private static AutomaticSave autoSave = null; // non-null while auto-save is on
 
@@ -36,8 +36,6 @@ public class HorizontalButtons {
         menu.addSeparator();
         menu.add(item("Reset Layout", e -> PixelGraphicEditor.resetLayout()));
         menu.add(item("Help", e -> showHelp()));
-        menu.addSeparator();
-        menu.add(item("Exit", e -> SafeExit.requestExit()));
         menu.show(button, 0, button.getHeight());
     }
 
