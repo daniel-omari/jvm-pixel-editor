@@ -99,7 +99,10 @@ public class KeyBindings { // Moved the creation and configuration of keybinds a
             @Override
             public void actionPerformed(ActionEvent e) {
                 if (typingInTextField()) return; // ignore tool shortcuts while typing
-                canvasPanel.setTool(new ShapeTool());
+                // The shared instance, so the shape and stroke chosen in the
+                // settings panel apply (a new instance reset them and leaked
+                // its paint listener).
+                canvasPanel.setTool(ShapeTool.getInstance());
             }
         });
     }
