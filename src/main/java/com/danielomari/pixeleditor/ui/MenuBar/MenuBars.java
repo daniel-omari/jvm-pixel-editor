@@ -3,295 +3,217 @@ package com.danielomari.pixeleditor.ui.MenuBar;
 import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 import com.danielomari.pixeleditor.ui.Icons;
-import com.danielomari.pixeleditor.util.Configuration;
 import com.danielomari.pixeleditor.PixelGraphicEditor;
+import com.danielomari.pixeleditor.util.FileActions;
 import com.danielomari.pixeleditor.util.Help;
-import com.danielomari.pixeleditor.util.tools.PencilTool;
-import com.danielomari.pixeleditor.util.tools.BrushTool;
-import com.danielomari.pixeleditor.util.tools.EraserTool;
-import com.danielomari.pixeleditor.util.tools.ColorTool;
-import com.danielomari.pixeleditor.util.Save;
-import com.danielomari.pixeleditor.util.tools.SelectTool;
-import com.danielomari.pixeleditor.util.tools.InsertTool;
-import com.danielomari.pixeleditor.util.tools.ShapeTool;
 import com.danielomari.pixeleditor.util.SafeExit;
-import com.danielomari.pixeleditor.util.tools.RotateTool;
-import com.danielomari.pixeleditor.util.tools.MagnifierTool;
 import com.danielomari.pixeleditor.util.tools.*;
+import com.formdev.flatlaf.FlatClientProperties;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-import java.util.Objects;
-import java.util.function.IntConsumer;
-import java.util.List;
-import java.awt.GraphicsEnvironment;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 
-// Builds the toolbars - the vertical tool palette and horizontal menu - plus each tool's settings panel.
+// Builds the toolbars - the vertical tool palette and the top bar - plus each tool's settings panel.
 public class MenuBars {
     public static JPanel verticalBar;
     public static JPanel horizontalBar;
 
     private static MenuBars instance;
-    private static boolean iconMode = false; // Toggle between text+icon and icon-only mode
-
-    public static JButton brush;
-
-    public static JPopupMenu rotateTypeMenu;
 
     private JDialog textSettingsDialog; // floating Text settings panel
-    private JDialog toolDialog;          // floating Brush/Pencil settings panel
+    private JDialog toolDialog;          // floating Brush/Pencil/Eraser/Shape settings panel
+
+    // Tool buttons are toggles in one group, so the active tool stays highlighted.
+    private final ButtonGroup toolGroup = new ButtonGroup();
+    private final Map<Class<?>, AbstractButton> toolButtons = new HashMap<>();
+
+    // Installed fonts minus symbol fonts. Checking every font is slow, so it's
+    // done once rather than each time the Text settings open.
+    private static List<String> textFonts;
 
     private MenuBars() {}
 
-
-    private static ImageIcon loadIcon(String fileName, int width, int height) {
-        try {
-            ImageIcon icon = new ImageIcon(Objects.requireNonNull(MenuBars.class.getResource("/icons/" + fileName)));
-            Image image = icon.getImage().getScaledInstance(width, height, Image.SCALE_SMOOTH);
-            return new ImageIcon(image);
-        } catch (Exception e) {
-            System.err.println("Error loading icon: " + fileName);
-            return null;
-        }
+    private static CanvasPanel canvas() {
+        return PixelGraphicEditor.getCanvas();
     }
 
     public void createVerticalMenuBar() {
         verticalBar = new JPanel();
         verticalBar.setLayout(new BoxLayout(verticalBar, BoxLayout.Y_AXIS));
-        // All Vertical Menu Items
 
-        brush = toolButton(Icons.brush(), "Brush - freehand drawing");
+        AbstractButton brush = toolButton(Icons.brush(), "Brush (B)", BrushTool.class);
         brush.addActionListener(e -> {
-            PixelGraphicEditor.getCanvas().setTool(new BrushTool());
+            canvas().setTool(new BrushTool());
             showBrushSettings(brush);
         });
-        verticalBar.add(brush);
 
-        JButton pencil = toolButton(Icons.pencil(), "Pencil");
+        AbstractButton pencil = toolButton(Icons.pencil(), "Pencil (P)", PencilTool.class);
         pencil.addActionListener(e -> {
-            PixelGraphicEditor.getCanvas().setTool(new PencilTool());
+            canvas().setTool(new PencilTool());
             showPencilSettings(pencil);
         });
-        verticalBar.add(pencil);
 
-        JButton eraser = toolButton(Icons.eraser(), "Eraser");
+        AbstractButton eraser = toolButton(Icons.eraser(), "Eraser (E)", EraserTool.class);
         eraser.addActionListener(e -> {
-            PixelGraphicEditor.getCanvas().setTool(new EraserTool());
+            canvas().setTool(new EraserTool());
             showEraserSettings(eraser);
         });
-        verticalBar.add(eraser);
 
-        JButton fill = toolButton(Icons.fill(), "Fill - click the canvas to flood-fill with the current colour");
+        AbstractButton fill = toolButton(Icons.fill(), "Fill - click to flood-fill with the current colour", ColorTool.class);
         ColorTool colorTool = new ColorTool();
-        fill.addActionListener(e -> PixelGraphicEditor.getCanvas().setTool(colorTool));
-        verticalBar.add(fill);
+        fill.addActionListener(e -> canvas().setTool(colorTool));
 
-        JButton eyedropper = toolButton(Icons.eyedropper(), "Eyedropper - pick colour from canvas (I)");
-        eyedropper.addActionListener(e -> PixelGraphicEditor.getCanvas().setTool(new EyedropperTool()));
-        verticalBar.add(eyedropper);
+        AbstractButton eyedropper = toolButton(Icons.eyedropper(), "Eyedropper (I)", EyedropperTool.class);
+        eyedropper.addActionListener(e -> canvas().setTool(new EyedropperTool()));
 
-        JButton shape = toolButton(Icons.shape(), "Shape - drag to draw");
+        AbstractButton shape = toolButton(Icons.shape(), "Shape (S)", ShapeTool.class);
         shape.addActionListener(e -> {
             ShapeTool st = ShapeTool.getInstance();
-            st.setCanvas(PixelGraphicEditor.getCanvas());
-            PixelGraphicEditor.getCanvas().setTool(st);
-            st.activate();
+            st.setCanvas(canvas());
+            canvas().setTool(st);
             showShapeSettings(shape, st);
         });
-        verticalBar.add(shape);
-        JButton select = toolButton(Icons.select(), "Select - move / resize / copy a region");
+
+        AbstractButton select = toolButton(Icons.select(), "Select - move, resize or copy a region (C)", SelectTool.class);
         select.addActionListener(e -> {
-            // Create and configure the select tool
             SelectTool selectTool = SelectTool.getInstance();
             selectTool.setCanvas(CanvasPanel.getInstance());
-
-            // Set the tool as current in CanvasPanel
-            PixelGraphicEditor.getCanvas().setTool(selectTool);
-
-            // The canvas is now properly set, so we can activate
+            canvas().setTool(selectTool);
             selectTool.activate();
         });
-        verticalBar.add(select);
 
-        JButton zoom = toolButton(Icons.zoom(), "Zoom (M)");
-
+        AbstractButton zoom = toolButton(Icons.zoom(), "Zoom (Z) - click to zoom in, right-click to zoom out, drag to scrub", MagnifierTool.class);
         Action zoomAction = new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                PixelGraphicEditor.getCanvas().setTool(new MagnifierTool(PixelGraphicEditor.getCanvas()));
+                canvas().setTool(new MagnifierTool(canvas()));
             }
         };
-
-        // Attach action to button click
         zoom.addActionListener(zoomAction);
-
         verticalBar.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
-            .put(KeyStroke.getKeyStroke('M'), "activateMagnifier");
+                .put(KeyStroke.getKeyStroke('M'), "activateMagnifier");
         verticalBar.getActionMap().put("activateMagnifier", zoomAction);
 
-        verticalBar.add(zoom);
-
-        //Roatate type buttons
-        rotateTypeMenu = new JPopupMenu();
-
-        JButton rotate = toolButton(Icons.rotate(), "Rotate / flip");
+        AbstractButton rotate = toolButton(Icons.rotate(), "Rotate / flip", RotateTool.class);
         rotate.addActionListener(e -> {
             RotateTool rotateTool = new RotateTool();
-            PixelGraphicEditor.getCanvas().setTool(rotateTool);
+            canvas().setTool(rotateTool);
             showRotateOptions(rotate, rotateTool);
         });
 
-        verticalBar.add(rotate);
-
-        JButton text = toolButton(Icons.text(), "Text");
+        AbstractButton text = toolButton(Icons.text(), "Text (T)", TextTool.class);
         text.addActionListener(e -> {
             TextTool textTool = TextTool.getInstance();
-            textTool.setCanvas(PixelGraphicEditor.getCanvas());
-            PixelGraphicEditor.getCanvas().setTool(textTool);
+            textTool.setCanvas(canvas());
+            canvas().setTool(textTool);
             showTextSettings(text);
         });
-
-        verticalBar.add(text);
 
         verticalBar.add(Box.createVerticalGlue()); // keep buttons compact at the top
     }
 
-    // A compact, icon-only tool button with a hover tooltip.
-    private JButton toolButton(Icon icon, String tooltip) {
-        JButton b = new JButton(icon);
+    // A compact, icon-only tool toggle; adds itself to the palette and group.
+    private AbstractButton toolButton(Icon icon, String tooltip, Class<?> toolClass) {
+        JToggleButton b = new JToggleButton(icon);
         b.setToolTipText(tooltip);
         b.setAlignmentX(Component.CENTER_ALIGNMENT);
         b.setMargin(new Insets(2, 2, 2, 2));
+        b.setFocusable(false); // a focused button would swallow Space (pan)
         Dimension d = new Dimension(40, 40); // compact, square icon buttons
         b.setMinimumSize(d);
         b.setPreferredSize(d);
         b.setMaximumSize(d);
+        toolGroup.add(b);
+        toolButtons.put(toolClass, b);
+        verticalBar.add(b);
         return b;
     }
 
-    // Show a tool's submenu just to the right of its button.
-    private static void showSubmenu(JButton button, JPopupMenu menu) {
-        if (menu != null) menu.show(button, button.getWidth(), 0);
+    // Keep the highlighted tool button in sync with the canvas, including
+    // tools chosen by keyboard shortcut. Called once the canvas exists.
+    public void bindToCanvas(CanvasPanel canvas) {
+        canvas.setOnToolChanged(this::highlightTool);
+        highlightTool(canvas.getTool());
     }
 
+    private void highlightTool(Tool tool) {
+        AbstractButton b = (tool == null) ? null : toolButtons.get(tool.getClass());
+        if (b != null) {
+            b.setSelected(true);
+        } else {
+            toolGroup.clearSelection(); // e.g. the Insert helper tool
+        }
+    }
+
+    // Top bar: flat toolbar-style buttons on the left, Exit on the right.
     public void createHorizontalMenuBar() {
-        // All Horizontal Menu Items
-        horizontalBar = new JPanel(new GridLayout(1, 8));
-        JButton homeButton = new JButton("Home");
-        homeButton.setToolTipText("""
-                Home
-                Let's you toggle auto saving, access the help menu and exit.
-                See File->Help->Home for more information.
-                """);
-        homeButton.setFont(new Font("Comic Sans", Font.BOLD, 14));
-        HorizontalButtons homeButtonAction = new HorizontalButtons();
-        homeButton.addActionListener(e -> homeButtonAction.getHomeButton(homeButton));
-        horizontalBar.add(homeButton);
-        JButton fileButton = new JButton("File");
-        fileButton.setToolTipText("""
-                File
-                Let's you open, save, insert, undo, redo and exit.
-                See File->Help->File for more information.
-                """);
-        fileButton.setFont(new Font("Comic Sans", Font.BOLD, 14));
-        HorizontalButtons fileButtonAction = new HorizontalButtons();
-        fileButton.addActionListener(e -> fileButtonAction.getFileButton(fileButton));
-        horizontalBar.add(fileButton);
-        JButton insertButton = new JButton("Insert");
-        insertButton.setToolTipText("""
-                Insert
-                Let's you insert an image to the canvas.
-                See File->Help->Insert for more information.
-                """);
-        insertButton.setFont(new Font("Comic Sans", Font.BOLD, 14));
-        insertButton.addActionListener(e-> {
-            InsertTool InsertTool = new InsertTool();
-            PixelGraphicEditor.getCanvas().setTool(InsertTool);
-            InsertTool.insert();
-        });
-        horizontalBar.add(insertButton);
-        JButton saveButton = new JButton("Save");
-        saveButton.setToolTipText("""
-                Save
-                Save the current canvas as an image.
-                See File->Help->Save for more information.
-                """);
-        saveButton.setFont(new Font("Comic Sans", Font.BOLD, 14));
-        saveButton.addActionListener(new saveButton());
-        horizontalBar.add(saveButton);
-        JButton undoButton = new JButton("Undo");
-        undoButton.setToolTipText("""
-                Undo
-                Undo the last action.
-                See File->Help->Undo for more information.
-                """);
-        undoButton.setFont(new Font("Comic Sans", Font.BOLD, 14));
-        undoButton.addActionListener(new undoButton());
-        horizontalBar.add(undoButton);
-        JButton redoButton = new JButton("Redo");
-        redoButton.setToolTipText("""
-                Redo
-                Redo the last action.
-                See File->Help->Redo for more information.
-                """);
-        redoButton.setFont(new Font("Comic Sans", Font.BOLD, 14));
-        redoButton.addActionListener(new redoButton());
-        horizontalBar.add(redoButton);
-        JButton exitButton = new JButton("Exit");
-        exitButton.setToolTipText("""
-                Exit
-                Exit the application.
-                See File->Help->Exit for more information.
-                """);
-        exitButton.setFont(new Font("Comic Sans", Font.BOLD, 14));
-        exitButton.addActionListener(new SafeExit());
-        horizontalBar.add(exitButton);
-        
+        horizontalBar = new JPanel(new BorderLayout());
+        horizontalBar.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+
+        HorizontalButtons menus = new HorizontalButtons();
+        JButton home = barButton("Home", "Canvas size, auto-save, theme, grid, layout and help");
+        home.addActionListener(e -> menus.getHomeButton(home));
+        JButton file = barButton("File", "New, open and save images and projects");
+        file.addActionListener(e -> menus.getFileButton(file));
+        JButton insert = barButton("Insert", "Insert an image onto the active layer (Ctrl+O)");
+        insert.addActionListener(e -> FileActions.insertImage());
+        JButton save = barButton("Save", "Save (Ctrl+S)");
+        save.addActionListener(e -> FileActions.save());
+        JButton undo = barButton("Undo", "Undo (Ctrl+Z)");
+        undo.addActionListener(e -> CommandManager.getInstance().undo());
+        JButton redo = barButton("Redo", "Redo (Ctrl+Y)");
+        redo.addActionListener(e -> CommandManager.getInstance().redo());
+        JButton exit = barButton("Exit", "Exit (Ctrl+Q)");
+        exit.addActionListener(e -> SafeExit.requestExit());
+
+        left.add(home);
+        left.add(file);
+        left.add(insert);
+        left.add(barSeparator());
+        left.add(save);
+        left.add(barSeparator());
+        left.add(undo);
+        left.add(redo);
+        right.add(exit);
+        horizontalBar.add(left, BorderLayout.WEST);
+        horizontalBar.add(right, BorderLayout.EAST);
+
+        // Undo / Redo are greyed out when there's nothing to undo / redo.
+        Runnable syncHistory = () -> {
+            undo.setEnabled(CommandManager.getInstance().canUndo());
+            redo.setEnabled(CommandManager.getInstance().canRedo());
+        };
+        CommandManager.getInstance().addChangeListener(syncHistory);
+        syncHistory.run();
     }
 
-    private static class saveButton implements ActionListener {
-        @Override
-        public void actionPerformed(ActionEvent e) {
-            Save.saveImage();
-        }
+    private static JButton barButton(String text, String tooltip) {
+        JButton b = new JButton(text);
+        b.setToolTipText(tooltip);
+        b.setFocusable(false); // a focused button would swallow Space (pan)
+        b.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        return b;
     }
 
-    private static class undoButton implements ActionListener {
-        @Override
-        public void actionPerformed(ActionEvent e) {
-            CommandManager.getInstance().undo();
-            CommandManager.getInstance().showStack();
-        }
+    private static JComponent barSeparator() {
+        JSeparator sep = new JSeparator(SwingConstants.VERTICAL);
+        sep.setPreferredSize(new Dimension(9, 20));
+        return sep;
     }
 
-    private static class redoButton implements ActionListener {
-        @Override
-        public void actionPerformed(ActionEvent e) {
-            CommandManager.getInstance().redo();
-            CommandManager.getInstance().showStack();
-        }
-    }
-
-    private static class shapeTool implements ActionListener {
-        @Override
-        public void actionPerformed(ActionEvent e) {
-            ShapeTool shapeTool = ShapeTool.getInstance();
-            shapeTool.setCanvas(PixelGraphicEditor.getCanvas());
-            PixelGraphicEditor.getCanvas().setTool(shapeTool);
-            shapeTool.activate();
-            shapeTool.showShapeMenu((Component) e.getSource());
-        }
-    }
-
-
-    private static void showRotateOptions(JButton parentButton, RotateTool rotateTool) {
+    private static void showRotateOptions(AbstractButton parentButton, RotateTool rotateTool) {
         JPopupMenu rotateMenu = new JPopupMenu();
 
         String[] rotateTypeNames = {
-                "Rotate Right 90\u00B0", "Rotate Left 90\u00B0", "Rotate 180\u00B0", "Flip vertical","Flip Horizontal"
+                "Rotate Right 90\u00B0", "Rotate Left 90\u00B0", "Rotate 180\u00B0", "Flip Vertical", "Flip Horizontal"
         };
         RotateTool.RotateType[] rotateTypes = {
                 RotateTool.RotateType.RIGHT, RotateTool.RotateType.LEFT, RotateTool.RotateType.OPPOSITE, RotateTool.RotateType.FLIPV, RotateTool.RotateType.FLIPH
@@ -335,7 +257,7 @@ public class MenuBars {
 
     // Floating Text settings panel anchored to the Text button: font, size,
     // bold / italic / underline, and a custom colour. Applies live to new text.
-    private void showTextSettings(JButton anchor) {
+    private void showTextSettings(AbstractButton anchor) {
         if (textSettingsDialog != null && textSettingsDialog.isShowing()) {
             textSettingsDialog.toFront();
             return;
@@ -345,10 +267,12 @@ public class MenuBars {
         JPanel panel = new JPanel(new GridLayout(0, 1, 6, 6));
         panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
-        GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
-        List<String> fonts = Arrays.stream(ge.getAvailableFontFamilyNames())
-                .filter(f -> !isSymbolFont(f)).sorted().collect(Collectors.toList());
-        JComboBox<String> fontCombo = new JComboBox<>(fonts.toArray(new String[0]));
+        if (textFonts == null) {
+            GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+            textFonts = Arrays.stream(ge.getAvailableFontFamilyNames())
+                    .filter(f -> !isSymbolFont(f)).sorted().collect(Collectors.toList());
+        }
+        JComboBox<String> fontCombo = new JComboBox<>(textFonts.toArray(new String[0]));
         fontCombo.setSelectedItem(tt.getSelectedFont());
         fontCombo.addActionListener(e -> {
             Object v = fontCombo.getSelectedItem();
@@ -453,7 +377,7 @@ public class MenuBars {
     }
 
     // Brush settings: style + size + opacity, in one floating panel.
-    private void showBrushSettings(JButton anchor) {
+    private void showBrushSettings(AbstractButton anchor) {
         JPanel panel = new JPanel(new GridLayout(0, 1, 6, 6));
         panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
@@ -477,7 +401,7 @@ public class MenuBars {
     }
 
     // Pencil settings: size + opacity.
-    private void showPencilSettings(JButton anchor) {
+    private void showPencilSettings(AbstractButton anchor) {
         JPanel panel = new JPanel(new GridLayout(0, 1, 6, 6));
         panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
@@ -491,7 +415,7 @@ public class MenuBars {
     }
 
     // Eraser settings: size.
-    private void showEraserSettings(JButton anchor) {
+    private void showEraserSettings(AbstractButton anchor) {
         JPanel panel = new JPanel(new GridLayout(0, 1, 6, 6));
         panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         panel.add(labeledField("Size", sizeRow(400, EraserTool.getSize(), EraserTool::setSize)));
@@ -499,7 +423,7 @@ public class MenuBars {
     }
 
     // Shape settings: which shape to draw + the stroke width.
-    private void showShapeSettings(JButton anchor, ShapeTool shapeTool) {
+    private void showShapeSettings(AbstractButton anchor, ShapeTool shapeTool) {
         JPanel panel = new JPanel(new GridLayout(0, 1, 6, 6));
         panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         String[] shapes = {"Rectangle", "Circle", "Line", "Triangle", "Pentagon", "Hexagon"};
@@ -525,7 +449,7 @@ public class MenuBars {
     }
 
     // Shared floating settings dialog anchored to a tool button.
-    private void showToolDialog(String title, JButton anchor, JComponent content) {
+    private void showToolDialog(String title, AbstractButton anchor, JComponent content) {
         if (toolDialog != null) toolDialog.dispose();
         JDialog d = new JDialog(SwingUtilities.getWindowAncestor(anchor), title);
         d.setModalityType(Dialog.ModalityType.MODELESS);

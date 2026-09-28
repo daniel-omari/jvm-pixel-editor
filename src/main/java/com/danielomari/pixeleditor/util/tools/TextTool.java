@@ -309,6 +309,12 @@ public class TextTool implements Tool {
         }
     }
 
+    // Commit an open text box, if there is one (used before the view zooms or
+    // pans, since the box is positioned in screen pixels).
+    public void commitIfEditing() {
+        if (editor != null) commit();
+    }
+
     /** Commit the overlay: draw onto the text's own layer and remove the overlay. */
     private void commit() {
         if (editor == null) return;

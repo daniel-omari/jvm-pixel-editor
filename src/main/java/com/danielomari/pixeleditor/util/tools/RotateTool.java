@@ -104,18 +104,16 @@ public class RotateTool implements Tool {
 
         BufferedImage rotatedImage = rotateImageAffine(appliedImage, selectedRotateType);
 
-        // Clear the region the selection came from, then paste the rotated copy.
+        // Clear the region the selection came from (transparent on upper
+        // layers, white on the bottom layer), then paste the rotated copy.
         selectedTool.clearSelection();
-        Graphics2D g2dCanvas = wholeCanvas.createGraphics();
-        g2dCanvas.setColor(Color.WHITE);
         width = appliedImage.getWidth();
         height = appliedImage.getHeight();
         int safeWidth = Math.min(width, wholeCanvas.getWidth() - clipped.x);
         int safeHeight = Math.min(height, wholeCanvas.getHeight() - clipped.y);
-        g2dCanvas.fillRect(clipped.x, clipped.y, safeWidth, safeHeight);
-        g2dCanvas.dispose();
+        canvasPanel.vacateRegion(new Rectangle(clipped.x, clipped.y, safeWidth, safeHeight));
 
-        g2dCanvas = wholeCanvas.createGraphics();
+        Graphics2D g2dCanvas = wholeCanvas.createGraphics();
         g2dCanvas.drawImage(rotatedImage, clipped.x, clipped.y,
                 rotatedImage.getWidth(), rotatedImage.getHeight(), null);
         g2dCanvas.dispose();

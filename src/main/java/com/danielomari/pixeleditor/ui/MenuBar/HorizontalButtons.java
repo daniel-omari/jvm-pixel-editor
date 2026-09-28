@@ -1,78 +1,74 @@
 package com.danielomari.pixeleditor.ui.MenuBar;
 
-import com.danielomari.pixeleditor.commands.CommandManager;
+import com.danielomari.pixeleditor.PixelGraphicEditor;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 import com.danielomari.pixeleditor.util.AutomaticSave;
-import com.danielomari.pixeleditor.util.Save;
-import com.danielomari.pixeleditor.util.Project;
-import com.danielomari.pixeleditor.util.tools.InsertTool;
-import com.danielomari.pixeleditor.PixelGraphicEditor;
-
-import com.danielomari.pixeleditor.util.Help;
 import com.danielomari.pixeleditor.util.Configuration;
+import com.danielomari.pixeleditor.util.FileActions;
+import com.danielomari.pixeleditor.util.Help;
+import com.danielomari.pixeleditor.util.Project;
+import com.danielomari.pixeleditor.util.SafeExit;
+import com.danielomari.pixeleditor.util.Save;
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.themes.FlatMacDarkLaf;
 import com.formdev.flatlaf.themes.FlatMacLightLaf;
 
-import javax.swing.JOptionPane;
 import javax.swing.*;
 import java.awt.*;
 
-
-// Top menu-bar actions: the Home and File popups (canvas size, auto-save, layout, open/save image & project).
+// Top-bar popups: Home (canvas size, auto-save, theme, grid, layout, help,
+// exit) and File (new / open / save for images and projects).
 public class HorizontalButtons {
-    private AutoSaveType selectedAutoSaveType = AutoSaveType.OFF;
-    private AutomaticSave autoSave = null;
-    private final Save save = new Save();
-
+    private static AutomaticSave autoSave = null; // non-null while auto-save is on
 
     public HorizontalButtons() {
     }
 
-    // Home Button Logic
-    private void HomeButtonLogic(JButton button) {
-        JPopupMenu popupMenu = new JPopupMenu();
-        String[] options = {"Canvas Selection", "Auto Save: ", "Theme: ", "Pixel Grid: ", "Reset Layout", "Exit", "Help"};
-        for (String option : options) {
-            JMenuItem item = new JMenuItem(option);
-            popupMenu.add(item);
-            switch (option) {
-                case "Canvas Selection":
-                    item.addActionListener(e -> HomeButtonCanvasSelection());
-                    break;
-                case "Auto Save: ":
-                    item.addActionListener(e -> HomeButtonAutoSave());
-                    item.setText("Auto Save: " + selectedAutoSaveType);
-                    break;
-                case "Theme: ":
-                    item.setText("Theme: " + (isDarkTheme() ? "Dark" : "Light"));
-                    item.addActionListener(e -> toggleTheme());
-                    break;
-                case "Pixel Grid: ":
-                    // Shown from 8x zoom; the G key toggles it too.
-                    item.setText("Pixel Grid: "
-                            + (CanvasPanel.getInstance().isGridEnabled() ? "On" : "Off"));
-                    item.addActionListener(e -> CanvasPanel.getInstance().toggleGrid());
-                    break;
-                case "Reset Layout":
-                    item.addActionListener(e -> PixelGraphicEditor.resetLayout());
-                    break;
-                case "Exit":
-                    item.addActionListener(e -> System.exit(0));
-                    break;
-                case "Help":
-                    item.addActionListener(e -> {
-                        //parentMenu.setVisible(false);  // Close popup menu
-                        Help(popupMenu);
-                        });
-                    break;
-            }
-        }
-        popupMenu.setVisible(true);
-        popupMenu.show(button, 0, button.getHeight());
+    public void getHomeButton(AbstractButton button) {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(item("Canvas Size...", e -> chooseCanvasSize()));
+        menu.addSeparator();
+        menu.add(toggle("Auto Save", autoSave != null, e -> toggleAutoSave()));
+        menu.add(toggle("Dark Theme", isDarkTheme(), e -> toggleTheme()));
+        // The grid shows from 800% zoom; the G key toggles it too.
+        menu.add(toggle("Pixel Grid", CanvasPanel.getInstance().isGridEnabled(),
+                e -> CanvasPanel.getInstance().toggleGrid()));
+        menu.addSeparator();
+        menu.add(item("Reset Layout", e -> PixelGraphicEditor.resetLayout()));
+        menu.add(item("Help", e -> showHelp()));
+        menu.addSeparator();
+        menu.add(item("Exit", e -> SafeExit.requestExit()));
+        menu.show(button, 0, button.getHeight());
     }
 
-    private void HomeButtonCanvasSelection() {
+    // "Open Image" / "Save Image" work on flattened pictures (PNG/JPEG/BMP);
+    // "Open Project" / "Save Project" use the native .pxe format with all layers.
+    public void getFileButton(AbstractButton button) {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(item("New", e -> FileActions.newDocument()));
+        menu.addSeparator();
+        menu.add(item("Open Image...", e -> FileActions.insertImage()));
+        menu.add(item("Open Project...", e -> FileActions.openProject()));
+        menu.addSeparator();
+        menu.add(item("Save Image", e -> Save.saveImage()));
+        menu.add(item("Save Image As...", e -> Save.saveImageAs()));
+        menu.add(item("Save Project...", e -> Project.saveProject()));
+        menu.show(button, 0, button.getHeight());
+    }
+
+    private static JMenuItem item(String text, java.awt.event.ActionListener action) {
+        JMenuItem item = new JMenuItem(text);
+        item.addActionListener(action);
+        return item;
+    }
+
+    private static JMenuItem toggle(String text, boolean on, java.awt.event.ActionListener action) {
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, on);
+        item.addActionListener(action);
+        return item;
+    }
+
+    private void chooseCanvasSize() {
         CanvasPanel canvas = CanvasPanel.getInstance();
         int curW = canvas.getCanvasImage().getWidth();
         int curH = canvas.getCanvasImage().getHeight();
@@ -102,24 +98,19 @@ public class HorizontalButtons {
         panel.add(new JLabel("Height (px):"));
         panel.add(heightSpin);
 
-        int result = JOptionPane.showConfirmDialog(null, panel, "Canvas Size",
+        int result = JOptionPane.showConfirmDialog(canvas, panel, "Canvas Size",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (result == JOptionPane.OK_OPTION) {
             canvas.resizeCanvas((Integer) widthSpin.getValue(), (Integer) heightSpin.getValue());
         }
     }
 
-    private void HomeButtonAutoSave() {
-        // Auto save functionality
-        if (selectedAutoSaveType == AutoSaveType.OFF) {
-            selectedAutoSaveType = AutoSaveType.ON;
+    private static void toggleAutoSave() {
+        if (autoSave == null) {
             autoSave = new AutomaticSave();
         } else {
-            selectedAutoSaveType = AutoSaveType.OFF;
-            if (autoSave != null) {
-                autoSave.stopAutoSave();
-                return;
-            }
+            autoSave.stopAutoSave();
+            autoSave = null;
         }
     }
 
@@ -143,86 +134,8 @@ public class HorizontalButtons {
         }
     }
 
-    public void getHomeButton(JButton button) {
-        HomeButtonLogic(button);
-    }
-
-    // File Button Logic
-    private void FileButtonLogic(JButton button) {
-        JPopupMenu popupMenu = new JPopupMenu();
-        // "Open Image"/"Save Image"/"Save Image As" act on flattened images
-        // (PNG/JPEG/BMP) for interchange with other apps; "Open Project"/"Save
-        // Project" use the native .pxe format that preserves the whole layer stack.
-        String[] options = {"New", "Open Image", "Open Project", "Save Image", "Save Image As", "Save Project"};
-        for (String option : options) {
-            JMenuItem item = new JMenuItem(option);
-            popupMenu.add(item);
-
-            switch (option) {
-                case "New":
-                    item.addActionListener(e -> FileButtonNew());
-                    break;
-                case "Open Image":
-                    item.addActionListener(e -> FileButtonOpen());
-                    break;
-                case "Open Project":
-                    item.addActionListener(e -> Project.openProject());
-                    break;
-                case "Save Image":
-                    item.addActionListener(e -> FileButtonSave());
-                    break;
-                case "Save Image As":
-                    item.addActionListener(e -> FileButtonSaveAs());
-                    break;
-                case "Save Project":
-                    item.addActionListener(e -> Project.saveProject());
-                    break;
-            }
-        }
-        popupMenu.setVisible(true);
-        popupMenu.show(button, 0, button.getHeight());
-    }
-
-    private void FileButtonNew() {
-        int confirm = JOptionPane.showConfirmDialog(null, "<html><b>Are you sure you want to create a new file? This will clear the current canvas, any unsaved work will be lost.</b><html>", "Confirm New File", JOptionPane.YES_NO_OPTION);
-        if(confirm == JOptionPane.YES_OPTION) {
-            CommandManager.getInstance().clear();
-            CanvasPanel.getInstance().clearCanvas();
-            CanvasPanel.getInstance().repaint();
-
-            save.getResetSave();
-        } if(confirm == JOptionPane.NO_OPTION) {
-        }
-    }
-
-    private void FileButtonOpen() {
-        InsertTool insertTool = new InsertTool();
-        insertTool.insert();
-    }
-
-    private void FileButtonSave() {
-        Save.saveImage();
-    }
-
-    private void FileButtonSaveAs() {
-        Save.saveImageAs();
-    }
-
-    public void getFileButton(JButton button) {
-        FileButtonLogic(button);
-    }
-
-    private void Help(JPopupMenu parentMenu) {
-        parentMenu.setVisible(false); // Close the popup first
-
-        // Get the parent frame correctly
+    private void showHelp() {
         Frame parentFrame = (Frame) SwingUtilities.getWindowAncestor(PixelGraphicEditor.getCanvas());
-
-        // Create and show help dialog
-        Help helpTool = new Help(parentFrame);
-        helpTool.showHelp();
+        new Help(parentFrame).showHelp();
     }
-
-
-    private enum AutoSaveType {ON, OFF}
 }

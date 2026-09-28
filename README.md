@@ -28,14 +28,15 @@ dark FlatLaf themes.
   Shift for regular shapes and 45-degree lines, Alt to draw from the centre,
   a guide box and a live size readout while dragging
 - Text: any installed font, adjustable size and style
-- Eyedropper with a loupe magnifier; flood fill
+- Eyedropper with a loupe magnifier; fast scanline flood fill
 
 **Colour**
 - Photoshop-style HSV picker (saturation/value square + hue bar) docked in the UI
 - Current swatch, recent colours, and a full system chooser for custom colours
 
 **Selection** (Kotlin)
-- Marquee select, move, copy/cut/paste/delete, select-all, recolour region
+- Marquee select, move, resize, copy/cut/paste/delete, select-all, recolour region
+- Inserted images and pastes float until placed, and Ctrl+Z removes them before then
 
 **Transform**
 - Rotate / flip the whole document (every layer together, adopting swapped
@@ -43,16 +44,21 @@ dark FlatLaf themes.
 
 **Navigation**
 - Mouse-wheel and Ctrl+wheel zoom-to-cursor; spacebar-drag or middle-drag panning
+- Zoom tool zooms around the clicked point and leaves your zoom alone when you switch tools
+- Pixel grid overlay from 800% zoom (G)
 - Status bar with live zoom %, Fit, and 100% buttons
 
 **Files**
 - Native **`.pxe` project format**: a ZIP of one PNG per layer plus a manifest,
   round-tripping the full layer stack (order, names, opacity, visibility)
-- Import PNG/JPEG/BMP; export flattened PNG/JPEG/BMP
-- Custom canvas sizes with presets, autosave, safe-exit prompt
+- Import PNG/JPEG/BMP/GIF; export flattened PNG/JPEG/BMP
+- Unsaved-changes tracking: the title bar shows `*`, and Exit, the window's close
+  button, New and Open Project all offer Save / Don't Save / Cancel
+- Custom canvas sizes with presets, and optional auto-save
 
 **Workspace**
 - Light and dark themes (FlatLaf), toggled from the Home menu and remembered
+- The tool palette highlights the active tool, including ones picked by shortcut
 - Resizable, persisted panel layout with Reset Layout; in-app help for every tool
 
 ## Built with
@@ -97,8 +103,8 @@ with no extra tooling.
 | Shape / Select / Zoom / Text | S / C / Z / T |
 | Select all / Deselect | Ctrl+A / Esc |
 | Undo / Redo | Ctrl+Z / Ctrl+Y |
-| Save / Save As | Ctrl+S / Ctrl+Shift+S |
-| New / Open | Ctrl+N / Ctrl+O |
+| Save (project if open, else image) / Save Image As | Ctrl+S / Ctrl+Shift+S |
+| New / Open Image | Ctrl+N / Ctrl+O |
 | Help / Exit | Ctrl+H / Ctrl+Q |
 
 ## Architecture notes
@@ -108,14 +114,18 @@ with no extra tooling.
   Rendering composites visible layers bottom-to-top over a checkerboard.
 - **Undo/redo:** command pattern (`commands/`), covering pixel edits and
   structural layer operations (delete, duplicate, merge, resize, rotate).
+  Pixel edits keep only the rectangle that actually changed, and history is
+  capped at 100 steps, so memory stays small on large canvases. The same
+  history drives unsaved-changes tracking (a save point in the undo stack).
 - **Coordinates:** one source of truth (`screenToImage` / `imageToScreen`)
   folds zoom, pan, and centering, shared by the renderer and all tools.
 - **Tests:** a headless JUnit 5 suite covers the layer engine (stack
-  operations, compositing, resize) without needing a display.
+  operations, compositing, resize), shape geometry, the flood fill, and
+  undo history / unsaved-changes tracking, without needing a display.
 
 ## What I'd do next
 
-- Extend test coverage to the undo/redo command classes and the `.pxe`
+- Make layer add / reorder / rename undoable too, and test the `.pxe`
   round-trip (needs the file dialogs factored out of `Project`)
 - An application icon for the packaged build
 - Per-layer blend modes (multiply, screen, overlay)

@@ -2,7 +2,10 @@ package com.danielomari.pixeleditor.util;
 
 import com.danielomari.pixeleditor.layers.Layer;
 import com.danielomari.pixeleditor.layers.LayerStack;
+import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
+import com.danielomari.pixeleditor.util.tools.SelectTool;
+import com.danielomari.pixeleditor.util.tools.TextTool;
 
 import javax.imageio.ImageIO;
 import javax.swing.JFileChooser;
@@ -13,6 +16,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -34,24 +39,48 @@ public final class Project {
 
     private Project() {}
 
+    public static File getLastProjectFile() {
+        return lastProjectFile;
+    }
+
+    // Forget the project file (New File).
+    public static void forget() {
+        lastProjectFile = null;
+    }
+
     // ---- Save ----
-    public static void saveProject() {
+
+    // Save to the open project, or ask where if there isn't one yet.
+    public static boolean saveProjectQuietly() {
+        return (lastProjectFile != null) ? write(lastProjectFile) : saveProject();
+    }
+
+    // Always ask for a file (pre-filled with the current project).
+    public static boolean saveProject() {
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("Save Project");
         chooser.setAcceptAllFileFilterUsed(false);
         chooser.addChoosableFileFilter(new FileNameExtensionFilter("Pixel Editor project (*.pxe)", EXT));
         if (lastProjectFile != null) chooser.setSelectedFile(lastProjectFile);
 
-        if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return;
+        if (chooser.showSaveDialog(CanvasPanel.getInstance()) != JFileChooser.APPROVE_OPTION) return false;
         File file = chooser.getSelectedFile();
         if (!file.getName().toLowerCase().endsWith("." + EXT)) {
             file = new File(file.getAbsolutePath() + "." + EXT);
         }
+        if (file.exists() && !file.equals(lastProjectFile) && !Save.confirmOverwrite(file)) return false;
+        return write(file);
+    }
 
+    // Write to a temporary file first and move it into place, so a failed save
+    // can never corrupt an existing project.
+    private static boolean write(File file) {
+        SelectTool.getInstance().commitSelection(); // include a floating selection
         LayerStack stack = CanvasPanel.getInstance().getLayers();
         List<Layer> layers = stack.layers();
+        File temp = new File(file.getAbsolutePath() + ".tmp");
 
-        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(file))) {
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(temp))) {
             // One PNG per layer (ARGB, so transparency is preserved).
             for (int i = 0; i < layers.size(); i++) {
                 zos.putNextEntry(new ZipEntry("layer_" + i + ".png"));
@@ -74,22 +103,36 @@ public final class Project {
             zos.putNextEntry(new ZipEntry(MANIFEST));
             m.store(zos, "Pixel Editor project");
             zos.closeEntry();
-
-            lastProjectFile = file;
         } catch (IOException ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(null, "Failed to save project:\n" + ex.getMessage(),
+            temp.delete();
+            JOptionPane.showMessageDialog(CanvasPanel.getInstance(),
+                    "Couldn't save the project:\n" + ex.getMessage(),
                     "Save Project", JOptionPane.ERROR_MESSAGE);
+            return false;
         }
+
+        try {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ex) {
+            temp.delete();
+            JOptionPane.showMessageDialog(CanvasPanel.getInstance(),
+                    "Couldn't save the project:\n" + ex.getMessage(),
+                    "Save Project", JOptionPane.ERROR_MESSAGE);
+            return false;
+        }
+        lastProjectFile = file;
+        CommandManager.getInstance().markSaved();
+        return true;
     }
 
     // ---- Open ----
+    // (FileActions.openProject asks about unsaved changes before calling this.)
     public static void openProject() {
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("Open Project");
         chooser.setAcceptAllFileFilterUsed(false);
         chooser.addChoosableFileFilter(new FileNameExtensionFilter("Pixel Editor project (*.pxe)", EXT));
-        if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return;
+        if (chooser.showOpenDialog(CanvasPanel.getInstance()) != JFileChooser.APPROVE_OPTION) return;
         File file = chooser.getSelectedFile();
 
         try (ZipFile zf = new ZipFile(file)) {
@@ -108,7 +151,7 @@ public final class Project {
             int h = Integer.parseInt(m.getProperty("canvas.height", "600"));
             int count = Integer.parseInt(m.getProperty("layer.count", "0"));
             int active = Integer.parseInt(m.getProperty("active", "0"));
-            if (count <= 0) {
+            if (count <= 0 || w <= 0 || h <= 0) {
                 JOptionPane.showMessageDialog(null, "Project has no layers.",
                         "Open Project", JOptionPane.ERROR_MESSAGE);
                 return;
@@ -136,14 +179,20 @@ public final class Project {
                 return;
             }
 
+            // Drop everything tied to the previous document: its selection,
+            // re-editable text and undo history (undoing into a different
+            // document would corrupt it).
+            SelectTool.getInstance().clearSelection();
+            TextTool.forgetCommittedText();
             CanvasPanel canvas = CanvasPanel.getInstance();
             canvas.getLayers().loadFrom(w, h, loaded, active);
+            lastProjectFile = file;
+            Save.getResetSave();
+            CommandManager.getInstance().resetHistory();
             canvas.notifyLayersChanged();
             canvas.revalidate();
             canvas.repaint();
-            lastProjectFile = file;
         } catch (IOException | NumberFormatException ex) {
-            ex.printStackTrace();
             JOptionPane.showMessageDialog(null, "Failed to open project:\n" + ex.getMessage(),
                     "Open Project", JOptionPane.ERROR_MESSAGE);
         }

@@ -1,93 +1,74 @@
 package com.danielomari.pixeleditor.util;
 
-import com.danielomari.pixeleditor.PixelGraphicEditor;
+import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
+import com.danielomari.pixeleditor.util.tools.SelectTool;
 
 import javax.imageio.ImageIO;
-import javax.swing.*;
+import javax.swing.JFileChooser;
+import javax.swing.JOptionPane;
+import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
-import java.awt.*;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
 
-
-// Exports the flattened document to a standard image file (PNG keeps transparency; JPEG/BMP flatten onto white).
+// Exports the flattened document to a standard image file (PNG keeps
+// transparency; JPEG/BMP are flattened onto white).
 public class Save {
-    private static boolean hasSaved = false;
-    private static boolean hasSavedRecently = false;
     private static File lastSavedFile = null;
-    private static String saveAs = "Save As";
 
+    public static File getLastSavedFile() {
+        return lastSavedFile;
+    }
 
-    // Save the image to a file
-    public static void saveImage() {
-        if (lastSavedFile == null) {
-            JFileChooser fileChooser = new JFileChooser();
-            fileChooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
-            fileChooser.setDialogTitle(saveAs);
-            fileChooser.setAcceptAllFileFilterUsed(false);
-            fileChooser.addChoosableFileFilter(new FileNameExtensionFilter("JPEG files", "jpg", "jpeg"));
-            fileChooser.addChoosableFileFilter(new FileNameExtensionFilter("BMP files", "bmp"));
-            fileChooser.addChoosableFileFilter(new FileNameExtensionFilter("PNG files", "png"));
+    // Re-save to the current image file, or ask where on the first save.
+    public static boolean saveImage() {
+        if (lastSavedFile == null) return saveImageAs();
+        return write(lastSavedFile, formatOf(lastSavedFile));
+    }
 
-            if (fileChooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
-                lastSavedFile = fileChooser.getSelectedFile();
-                File file = fileChooser.getSelectedFile();
-                String defaultFileFormat = "png";
+    // Always ask for a file. Cancelling keeps the previous file as the target.
+    public static boolean saveImageAs() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Save Image As");
+        chooser.setAcceptAllFileFilterUsed(false);
+        FileFilter png = new FileNameExtensionFilter("PNG image (*.png)", "png");
+        FileFilter jpg = new FileNameExtensionFilter("JPEG image (*.jpg)", "jpg", "jpeg");
+        FileFilter bmp = new FileNameExtensionFilter("BMP image (*.bmp)", "bmp");
+        chooser.addChoosableFileFilter(png);
+        chooser.addChoosableFileFilter(jpg);
+        chooser.addChoosableFileFilter(bmp);
+        chooser.setFileFilter(png);
+        if (lastSavedFile != null) chooser.setSelectedFile(lastSavedFile);
 
-                if (fileChooser.getFileFilter().getDescription().equals("JPEG files")) {
-                    defaultFileFormat = "jpg";
-                    if (!file.getName().toLowerCase().endsWith(".jpg") && !file.getName().endsWith(".jpeg")) {
-                        file = new File(file.getAbsolutePath() + ".jpg");
-                    }
-                } else if (fileChooser.getFileFilter().getDescription().equals("BMP files")) {
-                    defaultFileFormat = "bmp";
-                    if (!file.getName().toLowerCase().endsWith(".bmp")) {
-                        file = new File(file.getAbsolutePath() + ".bmp");
-                    }
-                } else if (fileChooser.getFileFilter().getDescription().equals("PNG files")) {
-                    defaultFileFormat = "png";
-                    if (!file.getName().toLowerCase().endsWith(".png")) {
-                        file = new File(file.getAbsolutePath() + ".png");
-                    }
-                }
+        if (chooser.showSaveDialog(CanvasPanel.getInstance()) != JFileChooser.APPROVE_OPTION) return false;
 
-//                BufferedImage image = new BufferedImage(PixelGraphicEditor.getCanvas().getWidth(), PixelGraphicEditor.getCanvas().getHeight(), BufferedImage.TYPE_INT_RGB);
-                // Save the flattened document (all visible layers), not the panel.
-                BufferedImage image = renderForSave(defaultFileFormat);
+        FileFilter chosen = chooser.getFileFilter();
+        String format = (chosen == jpg) ? "jpg" : (chosen == bmp) ? "bmp" : "png";
+        File file = withExtension(chooser.getSelectedFile(), format);
+        if (file.exists() && !confirmOverwrite(file)) return false;
+        return write(file, format);
+    }
 
-                try {
-                    ImageIO.write(image, defaultFileFormat, file);
-                    hasSaved = true;
-                    lastSavedFile = file; // Update the last saved file after saving
-                    hasSavedRecently = true;
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
+    private static boolean write(File file, String format) {
+        SelectTool.getInstance().commitSelection(); // include a floating selection
+        BufferedImage image = renderForSave(format);
+        try {
+            if (!ImageIO.write(image, format, file)) {
+                throw new IOException("No " + format.toUpperCase() + " writer available");
             }
-        } else {
-            // If the file has been previously saved, just overwrite it
-            File file = lastSavedFile;
-            String defaultFileFormat = "png";
-
-            if (file.getName().toLowerCase().endsWith(".jpg") || file.getName().toLowerCase().endsWith(".jpeg")) {
-                defaultFileFormat = "jpg";
-            } else if (file.getName().toLowerCase().endsWith(".bmp")) {
-                defaultFileFormat = "bmp";
-            } else if (file.getName().toLowerCase().endsWith(".png")) {
-                defaultFileFormat = "png";
-            }
-
-            // Save the flattened document (all visible layers), not the panel.
-            BufferedImage image = renderForSave(defaultFileFormat);
-
-            try {
-                ImageIO.write(image, defaultFileFormat, file);
-                hasSavedRecently = true;
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        } catch (IOException e) {
+            JOptionPane.showMessageDialog(CanvasPanel.getInstance(),
+                    "Couldn't save \"" + file.getName() + "\":\n" + e.getMessage(),
+                    "Save Image", JOptionPane.ERROR_MESSAGE);
+            return false;
         }
+        lastSavedFile = file;
+        CommandManager.getInstance().markSaved();
+        return true;
     }
 
     // Flatten the layers for export. PNG keeps transparency; JPEG/BMP have no
@@ -106,27 +87,29 @@ public class Save {
         return rgb;
     }
 
-    private static void resetSave() {
-        lastSavedFile = null;
-        hasSaved = false;
+    private static String formatOf(File f) {
+        String n = f.getName().toLowerCase();
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "jpg";
+        if (n.endsWith(".bmp")) return "bmp";
+        return "png";
     }
 
+    private static File withExtension(File f, String format) {
+        String n = f.getName().toLowerCase();
+        boolean ok = "jpg".equals(format) ? (n.endsWith(".jpg") || n.endsWith(".jpeg")) : n.endsWith("." + format);
+        return ok ? f : new File(f.getAbsolutePath() + "." + format);
+    }
+
+    // Shared "file exists" prompt for image and project saves.
+    static boolean confirmOverwrite(File file) {
+        return JOptionPane.showConfirmDialog(CanvasPanel.getInstance(),
+                "\"" + file.getName() + "\" already exists. Replace it?",
+                "Confirm Save As", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE)
+                == JOptionPane.YES_OPTION;
+    }
+
+    // Forget the target file (New File / Open Project).
     public static void getResetSave() {
-        resetSave();
-    }
-
-    public static void saveImageAs() {
         lastSavedFile = null;
-        hasSaved = false;
-        saveImage();
-    }
-
-    public static boolean hasSaved() {
-        return hasSaved;
-    }
-
-
-    public static boolean getHasSavedRecently() {
-        return hasSavedRecently; // Temp
     }
 }

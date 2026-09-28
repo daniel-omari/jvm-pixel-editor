@@ -3,7 +3,10 @@ package com.danielomari.pixeleditor;
 import com.formdev.flatlaf.themes.FlatMacDarkLaf;
 import com.formdev.flatlaf.themes.FlatMacLightLaf;
 import com.danielomari.pixeleditor.ui.MenuBar.MenuBars;
+import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.util.Configuration;
+import com.danielomari.pixeleditor.util.FileActions;
+import com.danielomari.pixeleditor.util.SafeExit;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 import com.danielomari.pixeleditor.ui.LayersPanel;
 import com.danielomari.pixeleditor.ui.ColourPanel;
@@ -11,6 +14,8 @@ import com.formdev.flatlaf.FlatLaf;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ComponentAdapter;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 
 
 // Application entry point: builds the main window (toolbar, canvas, colour/layers docks, status bar) and persists the layout.
@@ -25,10 +30,18 @@ public class PixelGraphicEditor {
     private static final String RIGHT_DIVIDER = "layout.right.divider";
     private static final String DOCK_DIVIDER = "layout.dock.divider";
     private static final int DEFAULT_LAYERS_W = 220;
+    private static final String APP_NAME = "Pixel Editor";
 
     public PixelGraphicEditor() {
-        mainFrame = new JFrame("Pixel Graphic Editor");
-        mainFrame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        mainFrame = new JFrame(APP_NAME);
+        // Closing the window goes through the same unsaved-changes check as Exit.
+        mainFrame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        mainFrame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                SafeExit.requestExit();
+            }
+        });
         // Size the window to fit within the screen minus any bars/docks/etc
         GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
         GraphicsDevice gd = ge.getDefaultScreenDevice();
@@ -53,6 +66,11 @@ public class PixelGraphicEditor {
         menuBars.createVerticalMenuBar();
         menuBars.createHorizontalMenuBar();
         createCanvas();
+        menuBars.bindToCanvas(canvas);
+
+        // Title shows the file name, with a * while there are unsaved changes.
+        CommandManager.getInstance().addChangeListener(this::updateTitle);
+        updateTitle();
 
         // Resizable layout: tools | ( canvas | [ colour / layers ] ), draggable dividers.
         LayersPanel layersPanel = new LayersPanel(canvas);
@@ -144,6 +162,11 @@ public class PixelGraphicEditor {
             config.putInt(DOCK_DIVIDER, defDock);
         }
         config.save();
+    }
+
+    private void updateTitle() {
+        String dirty = CommandManager.getInstance().isDirty() ? "*" : "";
+        mainFrame.setTitle(dirty + FileActions.documentName() + " - " + APP_NAME);
     }
 
     private void createCanvas() {

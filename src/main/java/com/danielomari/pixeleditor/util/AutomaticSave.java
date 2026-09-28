@@ -1,43 +1,33 @@
 package com.danielomari.pixeleditor.util;
 
-import javax.swing.*;
-import java.util.Timer;
-import java.util.TimerTask;
+import com.danielomari.pixeleditor.commands.CommandManager;
+import com.danielomari.pixeleditor.util.tools.SelectTool;
 
-// Background timer that periodically saves the document while auto-save is enabled.
+import javax.swing.Timer;
+
+// Periodically re-saves the document while auto-save is on. Uses a Swing
+// timer, so saves run on the UI thread and never read the layers while a tool
+// is drawing on them. Only saves when there are unsaved changes and the
+// document already has a file to save to (it never pops up a dialog).
 public class AutomaticSave {
-    private Timer timer;
+    private static final int INTERVAL_MS = 5 * 60 * 1000; // every 5 minutes
+    private final Timer timer;
 
     public AutomaticSave() {
-        startAutoSave();
-    }
-
-    private void startAutoSave() {
-        timer = new Timer();
-        timer.schedule(new TimerTask() {
-            @Override
-            public void run() {
-                autoSave();
-            }
-        }, 0, 300000); // 60000 milliseconds = 1 minute
+        timer = new Timer(INTERVAL_MS, e -> autoSave());
+        timer.start();
     }
 
     public void stopAutoSave() {
-        if (timer != null) {
-            timer.cancel();
-        }
+        timer.stop();
     }
 
-    // Using a timer to automatically trigger a save of the file every x minutes,
-    // checking it has been saved beforehand before issuing the save.
     private void autoSave() {
-//         Save save = new Save();
-        if (Save.hasSaved()) {
-            Save.saveImage();
-            return;
-        } else {
+        if (!CommandManager.getInstance().isDirty()) return;
+        // Leave a selection that's being moved alone; try again next time.
+        if (SelectTool.getInstance().getselectedContent() != null) return;
+        if (Project.getLastProjectFile() != null || Save.getLastSavedFile() != null) {
+            FileActions.save();
         }
     }
-
-
 }

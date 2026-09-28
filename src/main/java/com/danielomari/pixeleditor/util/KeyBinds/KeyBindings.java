@@ -5,6 +5,7 @@ import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 import com.danielomari.pixeleditor.util.Help;
 import com.danielomari.pixeleditor.util.SafeExit;
+import com.danielomari.pixeleditor.util.FileActions;
 import com.danielomari.pixeleditor.util.Save;
 import com.danielomari.pixeleditor.util.tools.*;
 
@@ -112,7 +113,10 @@ public class KeyBindings { // Moved the creation and configuration of keybinds a
             @Override
             public void actionPerformed(ActionEvent e) {
                 if (typingInTextField()) return; // ignore tool shortcuts while typing
-                canvasPanel.setTool(new SelectTool());
+                SelectTool select = SelectTool.getInstance();
+                select.setCanvas(canvasPanel);
+                canvasPanel.setTool(select);
+                select.activate(); // hover cursors for the move / resize handles
             }
         });
     }
@@ -199,6 +203,7 @@ public class KeyBindings { // Moved the creation and configuration of keybinds a
         actionMap.put("undo", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                if (typingInTextField()) return; // let text fields keep Ctrl+Z
                 CommandManager.getInstance().undo();
                 canvasPanel.repaint();
             }
@@ -210,6 +215,7 @@ public class KeyBindings { // Moved the creation and configuration of keybinds a
         actionMap.put("redo", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                if (typingInTextField()) return;
                 CommandManager.getInstance().redo();
                 canvasPanel.repaint();
             }
@@ -221,7 +227,7 @@ public class KeyBindings { // Moved the creation and configuration of keybinds a
         actionMap.put("save", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                Save.saveImage();
+                FileActions.save(); // the open project, otherwise the image file
             }
         });
     }
@@ -241,9 +247,7 @@ public class KeyBindings { // Moved the creation and configuration of keybinds a
         actionMap.put("newFile", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                CommandManager.getInstance().clear();
-                canvasPanel.clearCanvas();
-                Save.getResetSave();
+                FileActions.newDocument(); // asks first if there are unsaved changes
             }
         });
     }
@@ -253,8 +257,7 @@ public class KeyBindings { // Moved the creation and configuration of keybinds a
         actionMap.put("openFile", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                InsertTool insertTool = new InsertTool();
-                insertTool.insert();
+                FileActions.insertImage();
             }
         });
     }

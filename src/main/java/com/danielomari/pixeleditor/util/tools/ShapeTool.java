@@ -4,7 +4,6 @@ import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.commands.Drawcommand;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 
-import javax.swing.*;
 import java.awt.*;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
@@ -33,7 +32,6 @@ public class ShapeTool implements Tool {
     private String currentShape;
     private boolean isDrawing;
     private int strokeWidth = 3;
-    private JPopupMenu shapeMenu;
     private Drawcommand currentCommand;
     private Consumer<Graphics2D> paintListener;
 
@@ -94,34 +92,6 @@ public class ShapeTool implements Tool {
     public void setCurrentShape(String shape) {
         this.currentShape = shape;
         this.isDrawing = true;
-    }
-
-    private void setupShapeMenu() {
-        shapeMenu = new JPopupMenu();
-        String[] shapes = {"Rectangle", "Circle", "Line", "Triangle", "Pentagon", "Hexagon"};
-        for (String shape : shapes) {
-            JMenuItem shapeButton = new JMenuItem(shape);
-            shapeButton.addActionListener(e -> {
-                currentShape = shape;
-                isDrawing = true;
-                shapeMenu.setVisible(false);
-            });
-            shapeMenu.add(shapeButton);
-        }
-    }
-
-    public void showShapeMenu(Component invoker) {
-        if (shapeMenu == null) {
-            setupShapeMenu();
-        }
-        if (invoker != null) {
-            shapeMenu.show(invoker, invoker.getWidth(), 0);
-        } else {
-            JFrame frame = (JFrame) SwingUtilities.getWindowAncestor(canvas);
-            if (frame != null) {
-                shapeMenu.show(frame, frame.getWidth() / 2 - 50, frame.getHeight() / 2 - 50);
-            }
-        }
     }
 
     // ---- mouse (events arrive already mapped to image coordinates) ----
@@ -256,11 +226,11 @@ public class ShapeTool implements Tool {
             long length = Math.round(Math.hypot(dx, dy));
             long angle = Math.round(Math.toDegrees(Math.atan2(-dy, dx)));
             if (angle < 0) angle += 360;
-            text = length + " px, " + angle + "°";
+            text = length + " px, " + angle + "\u00B0";
         } else {
             Rectangle2D b = currentBox();
             // Pixels spanned, inclusive: a drag from pixel 10 to 19 is 10 px.
-            text = (Math.round(b.getWidth()) + 1) + " × " + (Math.round(b.getHeight()) + 1) + " px";
+            text = (Math.round(b.getWidth()) + 1) + " \u00D7 " + (Math.round(b.getHeight()) + 1) + " px";
         }
 
         Graphics2D t = (Graphics2D) g.create();

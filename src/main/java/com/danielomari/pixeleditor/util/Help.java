@@ -70,7 +70,7 @@ public class Help {
         JPanel verticalBar = new JPanel(new GridLayout(tools.length, 1));
         for (String tool : tools) {
             JButton btn = new JButton(tool);
-            btn.setFont(new Font("Comic Sans", Font.BOLD, 16));
+            btn.setFont(btn.getFont().deriveFont(Font.BOLD));
             btn.addActionListener(e -> updateInstructions(tool));
             verticalBar.add(btn);
         }
@@ -97,8 +97,8 @@ public class Help {
                     + "<h3>Home</h3>"
                     + "<p><b>Sub-menus</b></p>"
                     + "<ul>"
-                    + "<li><b>Canvas Selection</b>: set the document size by hand or from a preset (e.g. 1920 x 1080). Resizing keeps your layers, anchored top-left.</li>"
-                    + "<li><b>Auto Save</b>: toggle periodic automatic saving on/off.</li>"
+                    + "<li><b>Canvas Size</b>: set the document size by hand or from a preset (e.g. 1920 x 1080). Resizing keeps your layers, anchored top-left.</li>"
+                    + "<li><b>Auto Save</b>: every 5 minutes, re-save unsaved changes to the file you last saved to.</li>"
                     + "<li><b>Reset Layout</b>: restore the tool / colour / layers panels to their default sizes.</li>"
                     + "<li><b>Exit</b>: close the editor.</li>"
                     + "<li><b>Help</b>: open this window (also <b>Ctrl + H</b>).</li>"
@@ -110,9 +110,9 @@ public class Help {
                     + "<p>The editor separates <b>flattened images</b> (for sharing / other apps) from <b>projects</b> (which keep your layers).</p>"
                     + "<ul>"
                     + "<li><b>New</b>: start a fresh blank document (Ctrl + N).</li>"
-                    + "<li><b>Open Image</b>: bring a PNG / JPEG / BMP onto the canvas (Ctrl + O).</li>"
+                    + "<li><b>Open Image</b>: bring a PNG / JPEG / BMP / GIF onto the active layer as a movable selection (Ctrl + O).</li>"
                     + "<li><b>Open Project</b>: open a <b>.pxe</b> project, restoring every layer.</li>"
-                    + "<li><b>Save Image</b>: export the flattened picture (Ctrl + S).</li>"
+                    + "<li><b>Save Image</b>: export the flattened picture. <b>Ctrl + S</b> saves the open project if there is one, otherwise the image.</li>"
                     + "<li><b>Save Image As</b>: export to a chosen format / location (Ctrl + Shift + S).</li>"
                     + "<li><b>Save Project</b>: save a <b>.pxe</b> project that preserves all layers, names, opacity and visibility so you can keep editing later.</li>"
                     + "</ul>"
@@ -227,9 +227,9 @@ public class Help {
                     + "<p>Click the <b>Text</b> button (or press <b>T</b>).</p>"
                     + "<ol>"
                     + "<li><b>Left-click</b> the canvas to start a text box.</li>"
-                    + "<li>Type your text, then press <b>Enter</b> to commit it (each text item lands on its own layer and stays re-editable).</li>"
-                    + "<li><b>Right-click</b> the Text button for font, size and style options.</li>"
-                    + "<li>Press <b>Esc</b> to finish.</li>"
+                    + "<li>Type your text (<b>Enter</b> starts a new line). Press <b>Esc</b> or click elsewhere to place it; each text item lands on its own layer and stays re-editable.</li>"
+                    + "<li>The Text button opens font, size, style and colour options; <b>right-click</b> the canvas for a quick size change.</li>"
+                    + "<li>Click an existing text item to edit it again.</li>"
                     + "</ol></div></html>";
 
             case "Zoom & Pan":
@@ -238,7 +238,7 @@ public class Help {
                     + "<p><b>Zoom</b></p>"
                     + "<ul>"
                     + "<li><b>Mouse wheel</b> (or <b>Ctrl + wheel</b>) zooms in / out around the cursor - works with any tool.</li>"
-                    + "<li>The <b>Zoom</b> tool (press <b>Z</b>): left-click to zoom in, right-click to zoom out, or drag to scrub.</li>"
+                    + "<li>The <b>Zoom</b> tool (press <b>Z</b>): left-click to zoom in and right-click to zoom out around the clicked point, or drag left/right to scrub. Switching tools keeps your zoom.</li>"
                     + "<li>The <b>status bar</b> (bottom-right) shows the live zoom %, with <b>Fit</b> (fit the canvas to the window) and <b>100%</b> (actual size).</li>"
                     + "</ul>"
                     + "<p><b>Pan</b></p>"
@@ -283,7 +283,7 @@ public class Help {
                     + "<ul>"
                     + "<li><b>Ctrl + Z</b> - Undo</li>"
                     + "<li><b>Ctrl + Y</b> - Redo</li>"
-                    + "<li><b>Ctrl + S</b> - Save Image</li>"
+                    + "<li><b>Ctrl + S</b> - Save (project if open, otherwise image)</li>"
                     + "<li><b>Ctrl + Shift + S</b> - Save Image As</li>"
                     + "<li><b>Ctrl + N</b> - New File</li>"
                     + "<li><b>Ctrl + O</b> - Open Image</li>"

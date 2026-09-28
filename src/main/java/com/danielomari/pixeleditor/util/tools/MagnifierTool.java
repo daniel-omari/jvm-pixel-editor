@@ -1,21 +1,19 @@
 package com.danielomari.pixeleditor.util.tools;
 
-import com.danielomari.pixeleditor.util.tools.Tool;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 
-import java.awt.*;
+import java.awt.Point;
 import java.awt.event.MouseEvent;
 
-// Zoom tool. Left-click zooms in by a fixed step, right-click zooms out, and
-// dragging left/right adjusts the zoom continuously. The level is clamped
-// between MIN_ZOOM and MAX_ZOOM and applied to the shared canvas.
+// Zoom tool. Left-click zooms in and right-click zooms out around the clicked
+// point; dragging left/right scrubs the zoom continuously. It works on the
+// canvas's own zoom, so switching to or away from it never changes your view.
 public class MagnifierTool implements Tool {
-    private static final float ZOOM_INCREMENT = 0.1f;
-    private static final float MAX_ZOOM = 3.0f;
-    private static final float MIN_ZOOM = 0.1f; // 10% min, matches the Help docs
+    private static final float STEP = 1.25f;          // per click
+    private static final double SCRUB_PER_PX = 1.01;  // per pixel dragged
     private final CanvasPanel canvasPanel;
-    private static float zoomLevel = 1.0f;
-    private Point dragStartPoint;
+    private Point anchorScreen;  // zoom stays centred here while scrubbing
+    private int lastScreenX;
 
     public MagnifierTool(CanvasPanel canvasPanel) {
         this.canvasPanel = canvasPanel;
@@ -23,72 +21,36 @@ public class MagnifierTool implements Tool {
 
     @Override
     public void onPress(MouseEvent e) {
-        dragStartPoint = e.getPoint(); // anchor for continuous drag-zoom
+        // Events arrive in image coordinates; zoom anchors are screen points.
+        anchorScreen = canvasPanel.imageToScreen(e.getX(), e.getY());
+        lastScreenX = e.getXOnScreen();
+        float zoom = canvasPanel.getZoom();
         if (e.getButton() == MouseEvent.BUTTON1) {
-            zoomIn();
+            canvasPanel.zoomAtPoint(zoom * STEP, anchorScreen.x, anchorScreen.y);
         } else if (e.getButton() == MouseEvent.BUTTON3) {
-            zoomOut();
+            canvasPanel.zoomAtPoint(zoom / STEP, anchorScreen.x, anchorScreen.y);
         }
+    }
+
+    @Override
+    public void onDrag(MouseEvent e) {
+        if (anchorScreen == null) return;
+        int dx = e.getXOnScreen() - lastScreenX;
+        lastScreenX = e.getXOnScreen();
+        if (dx == 0) return;
+        float zoom = (float) (canvasPanel.getZoom() * Math.pow(SCRUB_PER_PX, dx));
+        canvasPanel.zoomAtPoint(zoom, anchorScreen.x, anchorScreen.y);
     }
 
     @Override
     public void onRelease(MouseEvent e) {
+        anchorScreen = null;
     }
 
-    // Left-drag scales the zoom in proportion to the horizontal drag distance.
-    @Override
-    public void onDrag(MouseEvent e) {
-        // getButton() reads 0 during a drag, so don't gate on it. Adjust zoom by
-        // the incremental horizontal movement since the last drag event.
-        if (dragStartPoint == null) return;
-        int dragDistance = e.getX() - dragStartPoint.x;
-        zoomLevel += dragDistance * 0.005f;
-        zoomLevel = Math.max(MIN_ZOOM, Math.min(zoomLevel, MAX_ZOOM));
-        applyZoom();
-        dragStartPoint = e.getPoint();
-    }
-
+    // Kept for CanvasPanel.setTool; the zoom level belongs to the canvas now.
     public void activate() {
-        applyZoom();
     }
+
     public void deactivate() {
-        applyDefaultZoom(); // Reset zoom level when deactivated
-    }
-
-    public void zoomIn() {
-        zoomLevel = Math.min(zoomLevel + ZOOM_INCREMENT, MAX_ZOOM);
-        applyZoom();
-    }
-
-    public void zoomOut() {
-        zoomLevel = Math.max(zoomLevel - ZOOM_INCREMENT, MIN_ZOOM);
-        applyZoom();
-    }
-
-    public float getZoomLevel() {
-        return zoomLevel;
-    }
-
-    public void setZoomLevel(float zoomLevel) {
-        this.zoomLevel = Math.max(MIN_ZOOM, Math.min(zoomLevel, MAX_ZOOM)); // Keep within limits
-        canvasPanel.repaint();  // Redraw the canvas with new zoom
-    }
-
-    public void setDragStartPoint(Point point) {
-        dragStartPoint = point;
-    }
-
-    private void applyZoom() {
-        if (canvasPanel != null) {
-            canvasPanel.setZoom(zoomLevel); // Set zoom level in CanvasPanel
-            canvasPanel.repaint();
-        }
-    }
-
-    private void applyDefaultZoom() {
-        if(canvasPanel != null) {
-            canvasPanel.setZoom(1.0f); // Reset zoom level in CanvasPanel
-            canvasPanel.repaint();
-        }
     }
 }

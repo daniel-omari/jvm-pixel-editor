@@ -79,16 +79,17 @@ public class LayersPanel extends JPanel {
         opacity.addChangeListener(e -> {
             if (adjusting) return; // ignore programmatic updates from refresh()
             stack.active().setOpacity(opacity.getValue() / 100f);
+            CommandManager.getInstance().markDirty();
             canvas.repaint();
         });
         opacityRow.add(opacity, BorderLayout.CENTER);
         controls.add(opacityRow, BorderLayout.NORTH);
 
         JPanel row1 = new JPanel(new GridLayout(1, 4, 4, 0));
-        row1.add(button("Add", "Add a new layer", e -> { stack.addLayer(); refresh(); canvas.repaint(); }));
+        row1.add(button("Add", "Add a new layer", e -> structural(stack::addLayer)));
         row1.add(button("Del", "Delete the active layer (Del)", e -> deleteActiveLayer()));
-        row1.add(button("Up", "Move the active layer up", e -> { stack.moveActiveUp(); refresh(); canvas.repaint(); }));
-        row1.add(button("Dn", "Move the active layer down", e -> { stack.moveActiveDown(); refresh(); canvas.repaint(); }));
+        row1.add(button("Up", "Move the active layer up", e -> structural(stack::moveActiveUp)));
+        row1.add(button("Dn", "Move the active layer down", e -> structural(stack::moveActiveDown)));
 
         JPanel row2 = new JPanel(new GridLayout(1, 2, 4, 0));
         row2.add(button("Duplicate", "Duplicate the active layer", e -> duplicateActiveLayer()));
@@ -112,9 +113,26 @@ public class LayersPanel extends JPanel {
         return b;
     }
 
+    // Place any floating selection on its own layer BEFORE the active layer
+    // changes; otherwise it would be dropped, or stamped onto the wrong layer.
+    private void settleSelection() {
+        SelectTool.getInstance().commitSelection();
+    }
+
+    // A layer change that isn't an undo step (add / reorder): settle the
+    // selection, apply it, flag unsaved changes and refresh.
+    private void structural(Runnable change) {
+        settleSelection();
+        change.run();
+        CommandManager.getInstance().markDirty();
+        refresh();
+        canvas.repaint();
+    }
+
     // Delete the active layer as an undoable command (Ctrl+Z restores it).
     private void deleteActiveLayer() {
         if (stack.getSize() <= 1) return; // always keep at least one layer
+        settleSelection();
         DeleteLayerCommand cmd = new DeleteLayerCommand(canvas, stack.getActiveIndex());
         cmd.execute();
         CommandManager.getInstance().executeCommand(cmd);
@@ -125,6 +143,7 @@ public class LayersPanel extends JPanel {
     // Duplicate the active layer: an exact copy sits just above it and becomes
     // active. Undoable (Ctrl+Z removes the copy).
     private void duplicateActiveLayer() {
+        settleSelection();
         Layer src = stack.active();
         int srcIndex = stack.getActiveIndex();
         Layer copy = new Layer(src.getName() + " copy", deepCopy(src.getImage()),
@@ -141,6 +160,7 @@ public class LayersPanel extends JPanel {
     private void mergeDownActiveLayer() {
         int upperIndex = stack.getActiveIndex();
         if (upperIndex <= 0) return; // nothing below the bottom layer
+        settleSelection();
         Layer upper = stack.active();
         Layer lower = stack.get(upperIndex - 1);
 
@@ -199,7 +219,11 @@ public class LayersPanel extends JPanel {
         JCheckBox eye = new JCheckBox("", layer.getVisible());
         eye.setOpaque(false);
         eye.setToolTipText("Show / hide this layer");
-        eye.addActionListener(e -> { layer.setVisible(eye.isSelected()); canvas.repaint(); });
+        eye.addActionListener(e -> {
+            layer.setVisible(eye.isSelected());
+            CommandManager.getInstance().markDirty();
+            canvas.repaint();
+        });
         row.add(eye, BorderLayout.WEST);
 
         // Display a truncated name so a long one can't push the row past the panel;
@@ -220,6 +244,7 @@ public class LayersPanel extends JPanel {
                     // Convert the click point before refresh() rebuilds the rows,
                     // then anchor the popup on the panel (which stays on screen).
                     Point p = SwingUtilities.convertPoint(name, e.getX(), e.getY(), LayersPanel.this);
+                    settleSelection();
                     stack.setActive(index);
                     refresh();
                     rowMenu(layer).show(LayersPanel.this, p.x, p.y);
@@ -238,6 +263,7 @@ public class LayersPanel extends JPanel {
                 LayersPanel.this.requestFocusInWindow();
                 if (SwingUtilities.isRightMouseButton(e)) {
                     Point p = SwingUtilities.convertPoint(row, e.getX(), e.getY(), LayersPanel.this);
+                    settleSelection();
                     stack.setActive(index);
                     refresh();
                     rowMenu(layer).show(LayersPanel.this, p.x, p.y);
@@ -264,9 +290,7 @@ public class LayersPanel extends JPanel {
                 Point inList = SwingUtilities.convertPoint(grip, e.getPoint(), listPanel);
                 int target = stackIndexAt(inList.y, index);
                 if (target != index) {
-                    stack.moveLayer(index, target);
-                    refresh();
-                    canvas.repaint();
+                    structural(() -> stack.moveLayer(index, target));
                 } else {
                     selectLayer(index); // a click without dragging just selects
                 }
@@ -301,10 +325,10 @@ public class LayersPanel extends JPanel {
     }
 
     private void selectLayer(int index) {
+        // Place any in-progress selection on its own layer first, so it can't
+        // bleed across layers or be lost.
+        settleSelection();
         stack.setActive(index);
-        // Switching the active layer drops any in-progress selection so it can't
-        // bleed across layers.
-        SelectTool.getInstance().clearSelection();
         refresh();
         canvas.repaint();
     }
@@ -334,7 +358,10 @@ public class LayersPanel extends JPanel {
         if (!renaming) return; // Enter + focus-loss can both fire; only act once
         renaming = false;
         String n = field.getText().trim();
-        if (!n.isEmpty()) layer.setName(n);
+        if (!n.isEmpty() && !n.equals(layer.getName())) {
+            layer.setName(n);
+            CommandManager.getInstance().markDirty();
+        }
         refresh();
     }
 
@@ -361,6 +388,7 @@ public class LayersPanel extends JPanel {
         String n = JOptionPane.showInputDialog(this, "Layer name:", layer.getName());
         if (n != null && !n.trim().isEmpty()) {
             layer.setName(n.trim());
+            CommandManager.getInstance().markDirty();
             refresh();
         }
     }

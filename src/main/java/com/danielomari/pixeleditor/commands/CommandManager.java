@@ -3,14 +3,28 @@ package com.danielomari.pixeleditor.commands;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 import com.danielomari.pixeleditor.util.tools.SelectTool;
 
-import java.util.Stack;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 
-// Singleton undo/redo stacks: records executed commands and replays them on undo/redo.
+/**
+ * Undo/redo history plus "unsaved changes" tracking.
+ *
+ * History is capped so it can't grow without bound. The document is dirty
+ * when the newest command differs from the one that was newest at the last
+ * save (so undoing back to the save point makes it clean again), or when a
+ * non-undoable change (e.g. renaming a layer) was reported via markDirty().
+ */
 public class CommandManager {
+    private static final int MAX_HISTORY = 100;
     private static CommandManager instance;
-    private final Stack<Command> undoStack = new Stack<>();
-    private final Stack<Command> redoStack = new Stack<>();
+
+    private final Deque<Command> undoStack = new ArrayDeque<>();
+    private final Deque<Command> redoStack = new ArrayDeque<>();
+    private final List<Runnable> listeners = new ArrayList<>();
+    private Command savePoint = null;   // newest command at the last save
+    private boolean forcedDirty = false;
 
     private CommandManager() {
     }
@@ -22,45 +36,94 @@ public class CommandManager {
         return instance;
     }
 
+    // Record an action that has already been applied.
     public void executeCommand(Command command) {
+        if (command == null || command.isNoOp()) return;
         undoStack.push(command);
+        while (undoStack.size() > MAX_HISTORY) undoStack.removeLast();
         redoStack.clear();
+        fireChanged();
     }
-
-    public void clear() {
-        undoStack.clear();
-        redoStack.clear();
-    }
-
-    public void showStack() {
-        }
 
     public void undo() {
-        if (!undoStack.isEmpty()) {
-            Command command = undoStack.pop();
-            command.undo();
-            SelectTool.getInstance().clearSelection();
-            CanvasPanel.getInstance().repaint();
-            redoStack.push(command);
+        // A paste / inserted image that hasn't been placed yet isn't in the
+        // history; undoing simply removes it.
+        if (SelectTool.getInstance().cancelPendingPaste()) {
+            fireChanged();
+            return;
         }
+        if (undoStack.isEmpty()) return;
+        Command command = undoStack.pop();
+        command.undo();
+        afterStep();
+        redoStack.push(command);
+        fireChanged();
     }
 
     public void redo() {
-        if (!redoStack.isEmpty()) {
-            Command command = redoStack.pop();
-            command.redo();
-            // Mirror undo(): clear any stale selection and refresh the canvas.
-            SelectTool.getInstance().clearSelection();
-            CanvasPanel.getInstance().repaint();
-            undoStack.push(command);
-        }
+        if (redoStack.isEmpty()) return;
+        Command command = redoStack.pop();
+        command.redo();
+        afterStep();
+        undoStack.push(command);
+        fireChanged();
     }
 
-    public boolean canUndo() { // Not used.
-        return !undoStack.isEmpty();
+    // Clear any stale selection and refresh the canvas after undo/redo.
+    private void afterStep() {
+        SelectTool.getInstance().clearSelection();
+        CanvasPanel canvas = CanvasPanel.getInstance();
+        if (canvas != null) canvas.repaint();
+    }
+
+    public boolean canUndo() {
+        return !undoStack.isEmpty() || SelectTool.getInstance().hasPendingPaste();
     }
 
     public boolean canRedo() {
         return !redoStack.isEmpty();
+    }
+
+    // ---- unsaved-changes tracking ----
+
+    public boolean isDirty() {
+        return forcedDirty || undoStack.peek() != savePoint;
+    }
+
+    // A change that isn't in the undo history (layer rename, visibility, ...).
+    public void markDirty() {
+        if (!forcedDirty) {
+            forcedDirty = true;
+            fireChanged();
+        }
+    }
+
+    public void markSaved() {
+        savePoint = undoStack.peek();
+        forcedDirty = false;
+        fireChanged();
+    }
+
+    // Fresh document (New / Open Project): empty history, nothing unsaved.
+    public void resetHistory() {
+        undoStack.clear();
+        redoStack.clear();
+        savePoint = null;
+        forcedDirty = false;
+        fireChanged();
+    }
+
+    // Kept for existing callers; same as resetHistory().
+    public void clear() {
+        resetHistory();
+    }
+
+    // Notified after every history / saved-state change (title bar, Undo button).
+    public void addChangeListener(Runnable r) {
+        listeners.add(r);
+    }
+
+    private void fireChanged() {
+        for (Runnable r : listeners) r.run();
     }
 }

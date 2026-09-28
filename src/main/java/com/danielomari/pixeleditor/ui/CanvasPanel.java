@@ -29,7 +29,7 @@ public class CanvasPanel extends JPanel {
     private static CanvasPanel instance;
     private final List<Consumer<Graphics2D>> paintListeners = new ArrayList<>();
     private SelectTool selectTool = new SelectTool();
-    private Tool currentTool = selectTool; // Default tool is set to null initially
+    private Tool currentTool = selectTool; // the Select tool until another is chosen
     private LayerStack layers; // the document is a stack of layers (index 0 = bottom)
     private Runnable onLayersChanged; // notified when the stack changes structurally (e.g. New File)
     private Runnable onZoomChanged;   // notified when the zoom factor changes (status-bar %)
@@ -58,8 +58,7 @@ public class CanvasPanel extends JPanel {
     private boolean spaceDown = false;         // spacebar held -> drag to pan
     private Point panStart;                    // anchor for a pan drag
     private Point hoverScreen;                 // last cursor pos (brush-size ring)
-    private RotateTool rotateTool/*  = new RotateTool()*/;
-    private InsertTool insertTool/*  = new InsertTool()*/;
+    private Consumer<Tool> onToolChanged;       // toolbar highlight follows the active tool
 
     public CanvasPanel() {
         instance = this;
@@ -77,36 +76,10 @@ public class CanvasPanel extends JPanel {
         KeyBindings keyBindings = new KeyBindings(instance);
         keyBindings.createKeyBinds();
         keyBindings.createShortcutKeyBinds();
-
-
-//        SwingUtilities.invokeLater(this::setWindowDimensions); // Disabled for now.
     }
 
     public static CanvasPanel getInstance() {
         return instance;
-    }
-
-    public void setWindowDimensions() {
-        int windowWidth = this.getWidth();
-        int windowHeight = this.getHeight();
-
-        int canvasWidth = getCanvasImage().getWidth();
-        int canvasHeight = getCanvasImage().getHeight();
-
-        if (windowWidth == 0 || windowHeight == 0) {
-            return; // Avoid division by zero if the panel isn't fully initialized
-        }
-
-        float newZoomFactorX = (float) windowWidth / canvasWidth;
-        float newZoomFactorY = (float) windowHeight / canvasHeight;
-        float newZoomFactor = Math.min(newZoomFactorX, newZoomFactorY);
-
-        // Prevent unnecessary shrinking when resizing
-        if (newZoomFactor < currentZoomFactor) {
-            return;
-        }
-
-        setZoom(newZoomFactor);
     }
 
     // The "canvas image" is the ACTIVE layer's image, so every existing tool and
@@ -129,6 +102,20 @@ public class CanvasPanel extends JPanel {
 
     public Layer getActiveLayer() {
         return layers.active();
+    }
+
+    // Clear the pixels a selection was lifted from. Upper layers become
+    // transparent (so the layers below show through); the bottom layer is the
+    // "paper", so it is filled white like a real background.
+    public void vacateRegion(Rectangle r) {
+        Graphics2D g = getCanvasImage().createGraphics();
+        if (layers.getActiveIndex() == 0) {
+            g.setColor(Color.WHITE);
+        } else {
+            g.setComposite(AlphaComposite.Clear);
+        }
+        g.fillRect(r.x, r.y, r.width, r.height);
+        g.dispose();
     }
 
     // Flattened view of all visible layers, for saving/export.
@@ -175,7 +162,8 @@ public class CanvasPanel extends JPanel {
 
     public void setZoom(float zoomLevel) {
         if (zoomLevel > 0) {
-            this.currentZoomFactor = zoomLevel;
+            settleTextEditing();
+            this.currentZoomFactor = clampZoom(zoomLevel);
             if (onZoomChanged != null) onZoomChanged.run();
             repaint();
         }
@@ -209,6 +197,7 @@ public class CanvasPanel extends JPanel {
     // Zoom so that the document point currently under the screen pixel (sx, sy)
     // stays under that same pixel afterwards (zoom-to-cursor for the mouse wheel).
     public void zoomAtPoint(float newZoom, int sx, int sy) {
+        settleTextEditing();
         newZoom = clampZoom(newZoom);
         // Image-space point under the cursor at the current zoom/offset.
         double imgX = (sx - getRenderOffsetX()) / (double) currentZoomFactor;
@@ -225,14 +214,24 @@ public class CanvasPanel extends JPanel {
 
     // Shift the view by a screen-pixel delta (spacebar / middle-button drag).
     public void panBy(int dx, int dy) {
+        settleTextEditing();
         panX += dx;
         panY += dy;
         repaint();
     }
 
     public void resetPan() {
+        settleTextEditing();
         panX = 0;
         panY = 0;
+    }
+
+    // An open text box is positioned in screen pixels, so commit it before the
+    // view moves; otherwise it would land in the wrong place.
+    private void settleTextEditing() {
+        if (currentTool instanceof TextTool) {
+            ((TextTool) currentTool).commitIfEditing();
+        }
     }
 
     // --- Single source of truth for the screen <-> image coordinate mapping. ---
@@ -281,15 +280,14 @@ public class CanvasPanel extends JPanel {
             ((SelectTool) previousTool).deactivate();
         }
 
+        if (tool == null) {
+            tool = selectTool; // never leave the canvas tool-less
+        }
         this.currentTool = tool;
 
         // Rotate -> Rotate also drops any lingering selection.
         if (previousTool instanceof RotateTool && tool instanceof RotateTool) {
             selectTool.deactivate();
-        }
-
-        if (tool == null) {
-            tool = selectTool; // never leave the canvas tool-less
         }
 
         // Set up the incoming tool.
@@ -311,6 +309,15 @@ public class CanvasPanel extends JPanel {
         }
 
         applyToolCursor();
+        if (onToolChanged != null) onToolChanged.accept(tool);
+    }
+
+    public Tool getTool() {
+        return currentTool;
+    }
+
+    public void setOnToolChanged(Consumer<Tool> listener) {
+        onToolChanged = listener;
     }
 
     // Cursor for the active state: a move cursor while panning, an I-beam for the
@@ -381,8 +388,8 @@ public class CanvasPanel extends JPanel {
 
             @Override
             public void mouseExited(MouseEvent e) {
+                if (hoverScreen != null && showsBrushRing()) repaint(ringBounds(hoverScreen));
                 hoverScreen = null;                 // hide the brush-size ring
-                repaint();
             }
         };
 
@@ -404,8 +411,14 @@ public class CanvasPanel extends JPanel {
 
             @Override
             public void mouseMoved(MouseEvent e) {
+                Point previous = hoverScreen;
                 hoverScreen = e.getPoint();
-                if (showsBrushRing()) repaint();    // update the brush-size ring
+                // Only repaint around the ring's old and new spots, not the
+                // whole document, so hovering stays cheap on big canvases.
+                if (showsBrushRing()) {
+                    if (previous != null) repaint(ringBounds(previous));
+                    repaint(ringBounds(hoverScreen));
+                }
             }
         };
 
@@ -590,6 +603,12 @@ public class CanvasPanel extends JPanel {
         g2.setColor(new Color(255, 255, 255, 220));
         g2.draw(ring);
         g2.dispose();
+    }
+
+    // Screen area covered by the brush ring at p (plus a margin for its stroke).
+    private Rectangle ringBounds(Point p) {
+        int d = (int) Math.ceil(Math.max(2.0, activeToolSize() * currentZoomFactor)) + 8;
+        return new Rectangle(p.x - d / 2, p.y - d / 2, d, d);
     }
 
     private int activeToolSize() {

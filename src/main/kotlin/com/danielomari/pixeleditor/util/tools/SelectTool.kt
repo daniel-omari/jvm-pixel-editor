@@ -18,6 +18,7 @@ import java.awt.geom.AffineTransform
 import java.awt.image.BufferedImage
 import javax.swing.JMenuItem
 import javax.swing.JPopupMenu
+import javax.swing.text.JTextComponent
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -178,7 +179,9 @@ class SelectTool : Tool {
             drawImage(image.getSubimage(clip.x, clip.y, clip.width, clip.height), 0, 0, null)
             dispose()
         }
-        makeWhiteTransparent(content)
+        // On the bottom "paper" layer, white counts as background, so a drawing
+        // can be lifted off the page. On upper layers pixels are kept exactly.
+        if (c.layers.activeIndex == 0) makeWhiteTransparent(content)
 
         floatingContent = content
         originalContent = deepCopy(content)
@@ -191,24 +194,56 @@ class SelectTool : Tool {
         if (liftedFromCanvas) return
         val c = canvas ?: return
         val bounds = selectionBounds ?: return
-        c.canvasImage.createGraphics().apply {
-            color = Color.WHITE
-            fillRect(bounds.x, bounds.y, bounds.width, bounds.height)
-            dispose()
-        }
+        c.vacateRegion(bounds) // transparent on upper layers, white on the bottom layer
         liftedFromCanvas = true
     }
 
-    /** Stamp the floating layer into the canvas at its current position. */
+    /**
+     * Stamp the floating layer onto the canvas at its current position, as one
+     * undo step. A selection that was never moved or resized is still on the
+     * canvas, so it is left alone (stamping the copy back would double up
+     * semi-transparent pixels).
+     */
     private fun commitFloating() {
         val c = canvas ?: return
         val content = floatingContent ?: return
         val bounds = selectionBounds ?: return
+        if (!liftedFromCanvas) return
+        stamp(c, content, bounds, record = true)
+    }
+
+    private fun stamp(c: CanvasPanel, content: BufferedImage, bounds: Rectangle, record: Boolean) {
+        val command = if (record) MoveCommand(c, bounds.x, bounds.y).also { it.storeBeforeState() } else null
         c.canvasImage.createGraphics().apply {
             drawImage(content, bounds.x, bounds.y, null)
             dispose()
         }
+        command?.let {
+            it.storeAfterState()
+            CommandManager.getInstance().executeCommand(it)
+        }
         c.repaint()
+    }
+
+    /** Place any floating selection onto its layer and end the selection. */
+    fun commitSelection() {
+        commitFloating()
+        clearSelection()
+        canvas?.repaint()
+    }
+
+    /** True while a paste / inserted image is floating and not yet placed. */
+    fun hasPendingPaste(): Boolean = pendingAdditive && floatingContent != null
+
+    /**
+     * Undo for a paste / inserted image that hasn't been placed yet: it isn't
+     * on the layer, so undoing just removes it. Returns true if it did.
+     */
+    fun cancelPendingPaste(): Boolean {
+        if (!pendingAdditive || floatingContent == null) return false
+        clearSelection()
+        canvas?.repaint()
+        return true
     }
 
     // ---- rendering --------------------------------------------------------
@@ -236,11 +271,17 @@ class SelectTool : Tool {
         }
     }
 
-    private fun dashedStroke() =
-        BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL, 0f, floatArrayOf(3f), 0f)
+    // Outline and handles keep the same on-screen size at every zoom level.
+    private fun zoom(): Float = canvas?.zoom ?: 1f
+
+    private fun dashedStroke() = BasicStroke(
+        1f / zoom(), BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL, 0f, floatArrayOf(3f / zoom()), 0f
+    )
+
+    private fun handleSize(): Int = max(1, Math.round(HANDLE_SCREEN_PX / zoom()))
 
     private fun drawHandles(g: Graphics2D, b: Rectangle) {
-        g.stroke = BasicStroke(1f)
+        g.stroke = BasicStroke(1f / zoom())
         for (h in handleRects(b)) {
             g.color = Color.WHITE
             g.fillRect(h.x, h.y, h.width, h.height)
@@ -252,7 +293,7 @@ class SelectTool : Tool {
     // ---- resize handles ---------------------------------------------------
 
     private fun handleRects(b: Rectangle): Array<Rectangle> {
-        val s = HANDLE_SIZE
+        val s = handleSize()
         val half = s / 2
         val midX = b.x + b.width / 2
         val midY = b.y + b.height / 2
@@ -341,24 +382,21 @@ class SelectTool : Tool {
         floatingContent = deepCopy(clip)
         originalContent = deepCopy(clip)
         selectionBounds = Rectangle(x, y, clip.width, clip.height)
-        // A paste is additive: nothing under it should ever be cleared.
+        // A paste is additive: nothing under it should ever be cleared. It
+        // becomes an undo step when it's placed; until then Ctrl+Z removes it.
         liftedFromCanvas = true
-
-        val command = MoveCommand(c, x, y)
-        command.storeAfterState()
-        CommandManager.getInstance().executeCommand(command)
+        pendingAdditive = true
+        CommandManager.getInstance().markDirty()
         c.repaint()
     }
 
     private fun deleteSelection() {
         val c = canvas ?: return
         val bounds = selectionBounds ?: return
-        val command = MoveCommand(c, bounds.x, bounds.y)
-        c.canvasImage.createGraphics().apply {
-            color = Color.WHITE
-            fillRect(bounds.x, bounds.y, bounds.width, bounds.height)
-            dispose()
-        }
+        val command = MoveCommand(c, bounds.x, bounds.y).also { it.storeBeforeState() }
+        // A lifted / pasted selection is only floating, so dropping it is
+        // enough; otherwise clear its pixels from the layer.
+        if (!liftedFromCanvas) c.vacateRegion(bounds)
         clearSelection()
         command.storeAfterState()
         CommandManager.getInstance().executeCommand(command)
@@ -385,7 +423,7 @@ class SelectTool : Tool {
         }
         floatingContent = recoloured
         originalContent = deepCopy(recoloured)
-        commitFloating()
+        stamp(c, recoloured, bounds, record = false)
         command.storeAfterState()
         CommandManager.getInstance().executeCommand(command)
     }
@@ -418,6 +456,7 @@ class SelectTool : Tool {
         drag = Drag.NONE
         resizeHandle = -1
         liftedFromCanvas = false
+        pendingAdditive = false
         currentCommand = null
         startPoint = null
     }
@@ -459,14 +498,20 @@ class SelectTool : Tool {
 
     // ---- context menu + keyboard ------------------------------------------
 
+    // Menus are shown at the click's SCREEN position; location is in image
+    // pixels, so convert it (they drifted away from the cursor when zoomed).
     private fun showContextMenu(location: Point) {
-        contextMenu().show(canvas, location.x, location.y)
+        val c = canvas ?: return
+        val screen = c.imageToScreen(location.x, location.y)
+        contextMenu().show(c, screen.x, screen.y)
     }
 
     private fun showPasteMenu(location: Point) {
+        val c = canvas ?: return
+        val screen = c.imageToScreen(location.x, location.y)
         JPopupMenu().apply {
             add(JMenuItem("Paste").apply { addActionListener { pasteSelectionAt(location) } })
-            show(canvas, location.x, location.y)
+            show(c, screen.x, screen.y)
         }
     }
 
@@ -486,6 +531,9 @@ class SelectTool : Tool {
         keyboardInstalled = true
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e ->
             if (e.id != KeyEvent.KEY_PRESSED) return@addKeyEventDispatcher false
+            // Leave Delete / Ctrl+C / Ctrl+V to text fields while typing.
+            val focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+            if (focus is JTextComponent) return@addKeyEventDispatcher false
             val ctrl = (e.modifiersEx and (KeyEvent.CTRL_DOWN_MASK or KeyEvent.META_DOWN_MASK)) != 0
             // Paste needs only the clipboard, so handle it regardless of selection.
             if (ctrl && e.keyCode == KeyEvent.VK_V) {
@@ -515,16 +563,21 @@ class SelectTool : Tool {
     }
 
     private fun makeWhiteTransparent(image: BufferedImage) {
-        for (x in 0 until image.width) {
-            for (y in 0 until image.height) {
-                val c = Color(image.getRGB(x, y), true)
-                if (c.red > 250 && c.green > 250 && c.blue > 250) image.setRGB(x, y, 0)
-            }
+        val w = image.width
+        val h = image.height
+        val px = image.getRGB(0, 0, w, h, null, 0, w)
+        for (i in px.indices) {
+            val p = px[i]
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            if (r > 250 && g > 250 && b > 250) px[i] = 0
         }
+        image.setRGB(0, 0, w, h, px, 0, w)
     }
 
     companion object {
-        private const val HANDLE_SIZE = 8
+        private const val HANDLE_SCREEN_PX = 8f
         private const val MIN_SIZE = 5
         private const val PASTE_OFFSET = 16
 
@@ -544,6 +597,7 @@ class SelectTool : Tool {
         private var drag: Drag = Drag.NONE
         private var resizeHandle: Int = -1
         private var liftedFromCanvas: Boolean = false
+        private var pendingAdditive: Boolean = false // unplaced paste / inserted image
         private var dragStart: Point = Point(0, 0)
         private var dragOrigin: Rectangle = Rectangle()
         private var currentCommand: MoveCommand? = null
@@ -571,6 +625,7 @@ class SelectTool : Tool {
             floatingContent = insertedImage
             originalContent = insertedImage
             liftedFromCanvas = true
+            pendingAdditive = true
         }
 
         @JvmStatic

@@ -9,7 +9,6 @@ import java.awt.Point;
 import java.awt.Shape;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
-import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.image.BufferedImage;
 import java.util.function.Consumer;
@@ -69,7 +68,9 @@ public class EyedropperTool implements Tool {
         int x = e.getX();
         int y = e.getY();
         if (x < 0 || y < 0 || x >= flat.getWidth() || y >= flat.getHeight()) return;
-        ColorTool.pickColor(new Color(flat.getRGB(x, y))); // RGB only (ignore alpha)
+        int argb = flat.getRGB(x, y);
+        if ((argb >>> 24) == 0) return; // fully transparent: nothing to pick
+        ColorTool.pickColor(new Color(argb)); // RGB only (ignore alpha)
     }
 
     @Override
@@ -85,7 +86,12 @@ public class EyedropperTool implements Tool {
         if (hover == null || cached == null || canvas == null) return;
 
         Graphics2D g = (Graphics2D) g0.create();
-        g.setTransform(new AffineTransform()); // ignore the canvas zoom/centring; draw in panel space
+        // Undo the canvas zoom + offset to draw in panel space. (Resetting to an
+        // identity transform instead would also drop the display scaling that
+        // Windows applies at 125% / 150%, misplacing the loupe on those screens.)
+        double zoom = canvas.getZoom();
+        g.scale(1 / zoom, 1 / zoom);
+        g.translate(-canvas.getRenderOffsetX(), -canvas.getRenderOffsetY());
 
         int pw = canvas.getWidth();
         int ph = canvas.getHeight();

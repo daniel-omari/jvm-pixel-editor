@@ -1,142 +1,101 @@
 package com.danielomari.pixeleditor.util.tools;
 
-import com.danielomari.pixeleditor.util.tools.Tool;
-import com.danielomari.pixeleditor.ui.CanvasPanel;
 import com.danielomari.pixeleditor.commands.CommandManager;
-import com.danielomari.pixeleditor.commands.Drawcommand;
-import com.danielomari.pixeleditor.ui.MenuBar.HorizontalButtons;
-import com.danielomari.pixeleditor.util.tools.SelectTool;
-import com.danielomari.pixeleditor.PixelGraphicEditor;
+import com.danielomari.pixeleditor.ui.CanvasPanel;
 
-import java.awt.*;
+import javax.imageio.ImageIO;
+import javax.swing.JFileChooser;
+import javax.swing.JOptionPane;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import javax.imageio.ImageIO;
-import javax.swing.*;
 
-// Imports an external image onto the active layer (scaled to fit), then hands off to the Select tool to position it.
+// Imports an external image as a floating selection on the active layer
+// (scaled down to fit the document if needed), then hands off to the Select
+// tool so it can be moved or resized before it is placed.
 public class InsertTool implements Tool {
-    private static CanvasPanel canvasPanel;
-    private BufferedImage insertedImage;
-    private BufferedImage originalCanvasImage;
-    private int imageX = 0, imageY = 0; // Position of the image
-    private int startX, startY; // Mouse start position
-    private boolean dragging = false;
-    private Drawcommand currentCommand;
-    private SelectTool selectedTool;
+    private final CanvasPanel canvasPanel;
+    private final SelectTool selectTool;
 
     public InsertTool() {
         canvasPanel = CanvasPanel.getInstance();
-        selectedTool = SelectTool.getInstance();
+        selectTool = SelectTool.getInstance();
     }
 
     public void insert() {
-        currentCommand = new Drawcommand(canvasPanel);
+        Tool previous = canvasPanel.getTool();
+        canvasPanel.setTool(this); // commits any selection that was in progress
 
-        JFileChooser fileChooser = new JFileChooser();
-        fileChooser.setDialogTitle("Select an Image to Insert");
-        int result = fileChooser.showOpenDialog(null);
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Insert Image");
+        FileNameExtensionFilter images =
+                new FileNameExtensionFilter("Images (PNG, JPEG, BMP, GIF)", "png", "jpg", "jpeg", "bmp", "gif");
+        chooser.addChoosableFileFilter(images);
+        chooser.setFileFilter(images);
 
-        if (result == JFileChooser.APPROVE_OPTION) {
-            File selectedFile = fileChooser.getSelectedFile();
-
-            originalCanvasImage = new BufferedImage(
-                    canvasPanel.getCanvasImage().getWidth(),
-                    canvasPanel.getCanvasImage().getHeight(),
-                    BufferedImage.TYPE_INT_ARGB
-            );
-            Graphics2D g2d = originalCanvasImage.createGraphics();
-            g2d.drawImage(canvasPanel.getCanvasImage(), 0, 0, null);
-            g2d.dispose();
-
-            loadImage(selectedFile);
-
-            //reset select bound so the image can be selected without clicking select again
-            SelectTool.updateSelectionAfterInsertion(0, 0, insertedImage.getWidth(),insertedImage.getHeight(), insertedImage);
-            SelectTool.resetStartPointAfterInsertion();
-
-            //make the select button active so that all functions about selection can be used
-            //Set the tool as current in CanvasPanel
-            PixelGraphicEditor.getCanvas().setTool(selectedTool);
-            selectedTool.activate();
-
-            //setCanvas
-            selectedTool.setCanvas(canvasPanel);
-
+        BufferedImage image = null;
+        if (chooser.showOpenDialog(canvasPanel) == JFileChooser.APPROVE_OPTION) {
+            image = loadScaled(chooser.getSelectedFile());
+        }
+        if (image == null) {             // cancelled or unreadable: back to the previous tool
+            canvasPanel.setTool(previous);
+            return;
         }
 
-        // Complete command
-        if (currentCommand != null) {
-            currentCommand.storeAfterState();
-            CommandManager.getInstance().executeCommand(currentCommand);
-            currentCommand = null;
-        }
+        // The image floats (it isn't baked in yet), so moving it never leaves a
+        // copy behind; it is stamped onto the layer, as one undo step, when you
+        // click away or switch tools.
+        SelectTool.updateSelectionAfterInsertion(0, 0, image.getWidth(), image.getHeight(), image);
+        SelectTool.resetStartPointAfterInsertion();
+        CommandManager.getInstance().markDirty();
+        selectTool.setCanvas(canvasPanel);
+        canvasPanel.setTool(selectTool);
+        selectTool.activate();
+        canvasPanel.repaint();
     }
 
-    public void loadImage(File file) {
+    // Read any supported image as ARGB, scaled down to fit the document.
+    // Returns null (after telling the user) if the file isn't a readable image.
+    private BufferedImage loadScaled(File file) {
+        BufferedImage src;
         try {
-            insertedImage = ImageIO.read(file);
-
-            if (insertedImage != null) {
-                // Fit to the document (the fixed page) rather than the window,
-                // since the canvas image is decoupled from the panel size.
-                int canvasWidth = canvasPanel.getCanvasImage().getWidth();
-                int canvasHeight = canvasPanel.getCanvasImage().getHeight();
-                int imgWidth = insertedImage.getWidth();
-                int imgHeight = insertedImage.getHeight();
-
-                int newWidth = imgWidth;
-                int newHeight = imgHeight;
-
-                if (imgWidth > canvasWidth || imgHeight > canvasHeight) {
-                    double scaleX = (double) canvasWidth / imgWidth;
-                    double scaleY = (double) canvasHeight / imgHeight;
-                    double scale = Math.min(scaleX, scaleY);
-
-                    newWidth = (int) (imgWidth * scale);
-                    newHeight = (int) (imgHeight * scale);
-                }
-
-                // Create a new BufferedImage to store the resized image
-                BufferedImage resizedImage = new BufferedImage(newWidth, newHeight, insertedImage.getType());
-                Graphics2D g2d = resizedImage.createGraphics();
-                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g2d.drawImage(insertedImage, 0, 0, newWidth, newHeight, null);
-                g2d.dispose();
-
-                // Now update insertedImage to the resized version
-                insertedImage = resizedImage;
-                // Draw it onto the canvas at (0,0)
-                g2d = canvasPanel.getCanvasImage().createGraphics();
-                g2d.drawImage(insertedImage, imageX, imageY, null);
-                g2d.dispose();
-
-                canvasPanel.repaint();
-            }
-
+            src = ImageIO.read(file);
         } catch (IOException e) {
-            e.printStackTrace();
-            JOptionPane.showMessageDialog(null, "Failed to load image!", "Error", JOptionPane.ERROR_MESSAGE);
+            src = null;
         }
+        if (src == null) {
+            JOptionPane.showMessageDialog(canvasPanel,
+                    "Couldn't read \"" + file.getName() + "\" as an image.\n"
+                            + "Supported formats: PNG, JPEG, BMP and GIF.",
+                    "Insert Image", JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+
+        int docW = canvasPanel.getCanvasImage().getWidth();
+        int docH = canvasPanel.getCanvasImage().getHeight();
+        double scale = Math.min(1.0, Math.min((double) docW / src.getWidth(), (double) docH / src.getHeight()));
+        int w = Math.max(1, (int) Math.round(src.getWidth() * scale));
+        int h = Math.max(1, (int) Math.round(src.getHeight() * scale));
+
+        // Always ARGB: some PNGs decode to a custom image type, which can't be
+        // used to create a new BufferedImage directly.
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = out.createGraphics();
+        if (scale < 1.0) {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        }
+        g.drawImage(src, 0, 0, w, h, null);
+        g.dispose();
+        return out;
     }
 
-    @Override
-    public void onPress(MouseEvent e) {
-        // No-op: images are placed via insert(); the Select tool then moves them.
-
-    }
-
-    @Override
-    public void onDrag(MouseEvent e) {
-
-    }
-
-    @Override
-    public void onRelease(MouseEvent e) {
-
-    }
+    // Placement happens through the Select tool, so the mouse does nothing here.
+    @Override public void onPress(MouseEvent e) {}
+    @Override public void onDrag(MouseEvent e) {}
+    @Override public void onRelease(MouseEvent e) {}
 }
