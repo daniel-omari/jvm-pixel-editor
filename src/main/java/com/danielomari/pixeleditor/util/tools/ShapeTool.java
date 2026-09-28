@@ -2,38 +2,61 @@ package com.danielomari.pixeleditor.util.tools;
 
 import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.commands.Drawcommand;
-import com.danielomari.pixeleditor.commands.TransformMouseEvent;
-import com.danielomari.pixeleditor.util.tools.Tool;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
-import com.danielomari.pixeleditor.util.tools.ColorTool;
-import com.danielomari.pixeleditor.util.tools.MagnifierTool;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.*;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Line2D;
+import java.awt.geom.Rectangle2D;
 import java.util.function.Consumer;
 
-// Draws outlined shapes (rectangle, circle, line, triangle, pentagon, hexagon) with a configurable stroke width.
+/**
+ * Draws outlined shapes (rectangle, circle, line, triangle, pentagon, hexagon).
+ *
+ * Drag from one corner to the opposite corner. While dragging:
+ *  - Shift (or "Keep proportions") draws regular shapes and snaps lines to 45 degrees
+ *  - Alt (or "Draw from centre") grows the shape out from the press point
+ *  - a dashed guide box shows the area the cursor controls, plus a live size readout
+ *
+ * All geometry comes from {@link ShapeGeometry}, shared by the preview and the
+ * commit, so what you see while dragging is exactly what gets drawn.
+ */
 public class ShapeTool implements Tool {
     private static ShapeTool instance;
-    private final Color DEFAULT_COLOR = Color.BLACK;
     private final SelectTool selectTool;
     private CanvasPanel canvas;
     private Point startPoint;
     private Point endPoint;
     private String currentShape;
     private boolean isDrawing;
-    private Color currentColor;
     private int strokeWidth = 3;
     private JPopupMenu shapeMenu;
     private Drawcommand currentCommand;
-    // Store references to listeners so they can be removed
-    private MouseAdapter mouseHandler;
     private Consumer<Graphics2D> paintListener;
+
+    // Drawing options (settings panel) and live modifier-key state.
+    private boolean keepProportions = false;
+    private boolean drawFromCenter = false;
+    private boolean shiftDown = false;
+    private boolean altDown = false;
+
+    // Tracks Shift/Alt so the preview updates the moment a key is pressed,
+    // even if the mouse isn't moving.
+    private final KeyEventDispatcher modifierWatcher = ev -> {
+        int code = ev.getKeyCode();
+        if (code == KeyEvent.VK_SHIFT || code == KeyEvent.VK_ALT) {
+            shiftDown = ev.isShiftDown();
+            altDown = ev.isAltDown();
+            if (startPoint != null && canvas != null) canvas.repaint();
+        }
+        return false; // never consume: other shortcuts keep working
+    };
 
     public ShapeTool() {
         this.canvas = CanvasPanel.getInstance();
-        this.currentColor = DEFAULT_COLOR;
         this.currentShape = "Rectangle";
         this.selectTool = SelectTool.getInstance();
     }
@@ -52,22 +75,21 @@ public class ShapeTool implements Tool {
     }
 
     public void setCanvas(CanvasPanel canvas) {
-        // Remove listeners from old canvas if any
         if (this.canvas != null) {
             removeCanvasListeners();
         }
-
         this.canvas = canvas;
         selectTool.setCanvas(canvas);
     }
 
-    public void setStrokeWidth(int strokeWidth) {
-        this.strokeWidth = strokeWidth;
-    }
-
+    // ---- settings ----
+    public void setStrokeWidth(int strokeWidth) { this.strokeWidth = strokeWidth; }
     public int getStrokeWidth() { return strokeWidth; }
-
     public String getCurrentShape() { return currentShape; }
+    public boolean isKeepProportions() { return keepProportions; }
+    public void setKeepProportions(boolean keep) { keepProportions = keep; }
+    public boolean isDrawFromCenter() { return drawFromCenter; }
+    public void setDrawFromCenter(boolean center) { drawFromCenter = center; }
 
     public void setCurrentShape(String shape) {
         this.currentShape = shape;
@@ -77,7 +99,6 @@ public class ShapeTool implements Tool {
     private void setupShapeMenu() {
         shapeMenu = new JPopupMenu();
         String[] shapes = {"Rectangle", "Circle", "Line", "Triangle", "Pentagon", "Hexagon"};
-
         for (String shape : shapes) {
             JMenuItem shapeButton = new JMenuItem(shape);
             shapeButton.addActionListener(e -> {
@@ -96,7 +117,6 @@ public class ShapeTool implements Tool {
         if (invoker != null) {
             shapeMenu.show(invoker, invoker.getWidth(), 0);
         } else {
-            // Show centered on screen if no invoker
             JFrame frame = (JFrame) SwingUtilities.getWindowAncestor(canvas);
             if (frame != null) {
                 shapeMenu.show(frame, frame.getWidth() / 2 - 50, frame.getHeight() / 2 - 50);
@@ -104,14 +124,14 @@ public class ShapeTool implements Tool {
         }
     }
 
+    // ---- mouse (events arrive already mapped to image coordinates) ----
+
     @Override
     public void onPress(MouseEvent e) {
         if (isDrawing) {
-
-            // Mouse events arrive from CanvasPanel's dispatch already mapped to
-            // image coordinates, so use them directly.
+            readModifiers(e);
             startPoint = new Point(e.getX(), e.getY());
-            endPoint = new Point(startPoint); // Initialise with the start point
+            endPoint = new Point(startPoint);
             currentCommand = new Drawcommand(canvas);
         } else {
             selectTool.onPress(e);
@@ -121,8 +141,9 @@ public class ShapeTool implements Tool {
     @Override
     public void onDrag(MouseEvent e) {
         if (isDrawing && startPoint != null) {
+            readModifiers(e);
             endPoint = new Point(e.getX(), e.getY());
-            canvas.repaint(); // Force repaint to show the preview
+            canvas.repaint();
         } else {
             selectTool.onDrag(e);
         }
@@ -131,6 +152,7 @@ public class ShapeTool implements Tool {
     @Override
     public void onRelease(MouseEvent e) {
         if (isDrawing && startPoint != null) {
+            readModifiers(e);
             endPoint = new Point(e.getX(), e.getY());
             drawFinalShape();
         } else {
@@ -138,162 +160,143 @@ public class ShapeTool implements Tool {
         }
     }
 
-    private void setupMouseListeners() {
-        // Create the mouse handler if it doesn't exist
-        if (mouseHandler == null) {
-            mouseHandler = new MouseAdapter() {
-                @Override
-                public void mousePressed(MouseEvent e) {
-                    onPress(e);
-                }
+    private void readModifiers(MouseEvent e) {
+        shiftDown = (e.getModifiersEx() & InputEvent.SHIFT_DOWN_MASK) != 0;
+        altDown = (e.getModifiersEx() & InputEvent.ALT_DOWN_MASK) != 0;
+    }
 
-                @Override
-                public void mouseReleased(MouseEvent e) {
-                    onRelease(e);
-                }
+    // Settings and modifier keys combine: either one turns the option on.
+    private boolean effectiveKeepProportions() { return keepProportions || shiftDown; }
+    private boolean effectiveFromCenter() { return drawFromCenter || altDown; }
 
-                @Override
-                public void mouseDragged(MouseEvent e) {
-                    onDrag(e);
-                }
-            };
-        }
+    // ---- geometry (single source for preview and commit) ----
 
-        // Create paint listener if it doesn't exist
+    private Rectangle2D currentBox() {
+        return ShapeGeometry.dragBox(currentShape, startPoint.x, startPoint.y,
+                endPoint.x, endPoint.y, effectiveKeepProportions(), effectiveFromCenter());
+    }
+
+    private Line2D currentLine() {
+        return ShapeGeometry.line(startPoint.x, startPoint.y, endPoint.x, endPoint.y,
+                effectiveKeepProportions(), effectiveFromCenter());
+    }
+
+    private Shape currentOutline() {
+        return ShapeGeometry.outline(currentShape, currentBox(), currentLine());
+    }
+
+    // Anti-aliasing, literal stroke geometry (STROKE_PURE) and a half-pixel
+    // translate, identical for preview and commit so the result is WYSIWYG.
+    private void prepareGraphics(Graphics2D g) {
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        g.translate(0.5, 0.5);
+        g.setColor(ColorTool.getColor());
+        g.setStroke(new BasicStroke(strokeWidth));
+    }
+
+    // ---- rendering ----
+
+    private void setupPaintListener() {
         if (paintListener == null) {
             paintListener = g -> {
                 if (isDrawing && startPoint != null && endPoint != null) {
                     Graphics2D g2d = (Graphics2D) g.create();
-                    drawPreviewShape(g2d);
+                    drawPreview(g2d);
                     g2d.dispose();
                 }
             };
         }
-
-        // Only the paint listener is registered. Mouse events arrive through
-        // CanvasPanel's central dispatch (already mapped to image coordinates),
-        // so ShapeTool no longer adds its own mouse listeners, which previously
-        // caused the same click to be handled twice on a different coord path.
         canvas.addPaintListener(paintListener);
     }
 
     private void removeCanvasListeners() {
-        if (canvas != null) {
-            if (mouseHandler != null) {
-                canvas.removeMouseListener(mouseHandler);
-                canvas.removeMouseMotionListener(mouseHandler);
-            }
-
-            if (paintListener != null) {
-                canvas.removePaintListener(paintListener);
-            }
+        if (canvas != null && paintListener != null) {
+            canvas.removePaintListener(paintListener);
         }
     }
 
-    private void drawPreviewShape(Graphics2D g) {
-        // The shared Graphics is already translated to the document origin and
-        // zoomed, so image-space coordinates draw directly. The extra half-pixel
-        // translate centres stroke geometry inside pixel cells, matching exactly
-        // how the committed shape rasterises.
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        // Render the stroke geometry literally: the default STROKE_NORMALIZE
-        // silently re-rounds coordinates to pixel centres, which shifted the
-        // half-pixel-centred path a further half pixel in hard-edge mode.
-        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-        g.translate(0.5, 0.5);
-        g.setColor(setColor());
-        g.setStroke(new BasicStroke(strokeWidth));
-        int x = Math.min(startPoint.x, endPoint.x);
-        int y = Math.min(startPoint.y, endPoint.y);
+    // The shared Graphics is already translated to the document origin and
+    // zoomed, so everything here is in image coordinates.
+    private void drawPreview(Graphics2D g) {
+        double zoom = canvas.getZoom();
+        prepareGraphics(g);
+        g.draw(currentOutline());
 
-        int width = Math.abs(endPoint.x - startPoint.x);
-        int height = Math.abs(endPoint.y - startPoint.y);
-
-        // Ensure width and height are at least 1 to prevent rendering issues
-        width = Math.max(1, width);
-        height = Math.max(1, height);
-
-        switch (currentShape) {
-            case "Rectangle" -> g.drawRect(x, y, width, height);
-            case "Circle" -> g.drawOval(x, y, width, height);
-            case "Line" -> g.drawLine(startPoint.x, startPoint.y, endPoint.x, endPoint.y);
-            case "Triangle" -> {
-                int[] xPoints = {x + width / 2, x, x + width};
-                int[] yPoints = {y, y + height, y + height};
-                g.drawPolygon(xPoints, yPoints, 3);
-            }
-            case "Pentagon" -> {
-                int[] xPoints = new int[5];
-                int[] yPoints = new int[5];
-                for (int i = 0; i < 5; i++) {
-                    xPoints[i] = (int) (x + (double) width / 2 + (double) width / 2 * Math.cos(i * 2 * Math.PI / 5 - Math.PI / 2));
-                    yPoints[i] = (int) (y + (double) height / 2 + (double) height / 2 * Math.sin(i * 2 * Math.PI / 5 - Math.PI / 2));
-                }
-                g.drawPolygon(xPoints, yPoints, 5);
-            }
-            case "Hexagon" -> {
-                int[] xPoints = new int[6];
-                int[] yPoints = new int[6];
-                for (int i = 0; i < 6; i++) {
-                    xPoints[i] = (int) (x + (double) width / 2 + (double) width / 2 * Math.cos(i * 2 * Math.PI / 6));
-                    yPoints[i] = (int) (y + (double) height / 2 + (double) height / 2 * Math.sin(i * 2 * Math.PI / 6));
-                }
-                g.drawPolygon(xPoints, yPoints, 6);
-            }
+        // Guides are drawn one screen pixel thick, whatever the zoom.
+        Graphics2D guide = (Graphics2D) g.create();
+        guide.setColor(new Color(90, 90, 90, 170));
+        guide.setStroke(new BasicStroke((float) (1 / zoom), BasicStroke.CAP_BUTT,
+                BasicStroke.JOIN_MITER, 10f, new float[]{(float) (4 / zoom)}, 0f));
+        boolean isLine = "Line".equals(currentShape);
+        // Dashed box: shows what the cursor controls for non-rectangular shapes.
+        if (!isLine && !"Rectangle".equals(currentShape)) {
+            guide.draw(currentBox());
         }
+        // Centre marker when growing from the press point.
+        if (effectiveFromCenter()) {
+            double m = 4 / zoom;
+            guide.setStroke(new BasicStroke((float) (1 / zoom)));
+            guide.draw(new Line2D.Double(startPoint.x - m, startPoint.y, startPoint.x + m, startPoint.y));
+            guide.draw(new Line2D.Double(startPoint.x, startPoint.y - m, startPoint.x, startPoint.y + m));
+        }
+        guide.dispose();
+
+        drawSizeReadout(g, zoom, isLine);
     }
 
-    private Color setColor() {
-        return ColorTool.getColor();
+    // Small "W x H px" (or length + angle for lines) label next to the cursor,
+    // drawn at a fixed screen size.
+    private void drawSizeReadout(Graphics2D g, double zoom, boolean isLine) {
+        String text;
+        if (isLine) {
+            Line2D l = currentLine();
+            double dx = l.getX2() - l.getX1();
+            double dy = l.getY2() - l.getY1();
+            long length = Math.round(Math.hypot(dx, dy));
+            long angle = Math.round(Math.toDegrees(Math.atan2(-dy, dx)));
+            if (angle < 0) angle += 360;
+            text = length + " px, " + angle + "°";
+        } else {
+            Rectangle2D b = currentBox();
+            // Pixels spanned, inclusive: a drag from pixel 10 to 19 is 10 px.
+            text = (Math.round(b.getWidth()) + 1) + " × " + (Math.round(b.getHeight()) + 1) + " px";
+        }
+
+        Graphics2D t = (Graphics2D) g.create();
+        t.translate(endPoint.x, endPoint.y);
+        t.scale(1 / zoom, 1 / zoom);
+        t.setStroke(new BasicStroke(1f));
+        t.setFont(t.getFont().deriveFont(11f));
+        FontMetrics fm = t.getFontMetrics();
+        int x = 14, y = 18;
+        int w = fm.stringWidth(text) + 10, h = fm.getHeight() + 4;
+        t.setColor(new Color(30, 30, 30, 200));
+        t.fillRoundRect(x, y, w, h, 6, 6);
+        t.setColor(Color.WHITE);
+        t.drawString(text, x + 5, y + 2 + fm.getAscent());
+        t.dispose();
     }
 
     private void drawFinalShape() {
         if (startPoint == null || endPoint == null) return;
 
-        Graphics2D g = CanvasPanel.getInstance().getCanvasImage().createGraphics();
-        // Shapes are always anti-aliased (the Photoshop/modern-Paint convention;
-        // the Pencil is the hard-edged tool). Half-pixel centring plus
-        // STROKE_PURE makes the committed raster land exactly where the
-        // preview showed it.
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-        g.translate(0.5, 0.5);
-        g.setColor(setColor());
-        g.setStroke(new BasicStroke(strokeWidth));
-        int x = Math.min(startPoint.x, endPoint.x);
-        int y = Math.min(startPoint.y, endPoint.y);
-        int width = Math.abs(endPoint.x - startPoint.x);
-        int height = Math.abs(endPoint.y - startPoint.y);
-
-        switch (currentShape) {
-            case "Rectangle" -> g.drawRect(x, y, width, height);
-            case "Circle" -> g.drawOval(x, y, width, height);
-            case "Line" -> g.drawLine(startPoint.x, startPoint.y, endPoint.x, endPoint.y);
-            case "Triangle" -> {
-                int[] xPoints = {x + width / 2, x, x + width};
-                int[] yPoints = {y, y + height, y + height};
-                g.drawPolygon(xPoints, yPoints, 3);
-            }
-            case "Pentagon" -> {
-                int[] xPoints = new int[5];
-                int[] yPoints = new int[5];
-                for (int i = 0; i < 5; i++) {
-                    xPoints[i] = (int) (x + (double) width / 2 + (double) width / 2 * Math.cos(i * 2 * Math.PI / 5 - Math.PI / 2));
-                    yPoints[i] = (int) (y + (double) height / 2 + (double) height / 2 * Math.sin(i * 2 * Math.PI / 5 - Math.PI / 2));
-                }
-                g.drawPolygon(xPoints, yPoints, 5);
-            }
-            case "Hexagon" -> {
-                int[] xPoints = new int[6];
-                int[] yPoints = new int[6];
-                for (int i = 0; i < 6; i++) {
-                    xPoints[i] = (int) (x + (double) width / 2 + (double) width / 2 * Math.cos(i * 2 * Math.PI / 6));
-                    yPoints[i] = (int) (y + (double) height / 2 + (double) height / 2 * Math.sin(i * 2 * Math.PI / 6));
-                }
-                g.drawPolygon(xPoints, yPoints, 6);
-            }
+        // A click without a drag draws nothing and leaves no empty undo step.
+        if (startPoint.equals(endPoint)) {
+            startPoint = null;
+            endPoint = null;
+            currentCommand = null;
+            canvas.repaint();
+            return;
         }
+
+        Graphics2D g = CanvasPanel.getInstance().getCanvasImage().createGraphics();
+        prepareGraphics(g);
+        g.draw(currentOutline());
         g.dispose();
+
+        startPoint = null;
+        endPoint = null;
         canvas.repaint();
 
         if (currentCommand != null) {
@@ -301,35 +304,28 @@ public class ShapeTool implements Tool {
             CommandManager.getInstance().executeCommand(currentCommand);
             currentCommand = null;
         }
-
-        startPoint = null;
-        endPoint = null;
     }
 
+    // ---- lifecycle ----
+
     public void activate() {
-        // Make sure we deactivate first to clean up any existing listeners
-        deactivate();
-
-        // Then set up for drawing
+        deactivate(); // never stack duplicate listeners
         isDrawing = true;
-        setupMouseListeners();
+        setupPaintListener();
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(modifierWatcher);
         canvas.setCursor(Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
-
     }
 
     public void deactivate() {
-//        canvas.setZoom(1.0f);
         isDrawing = false;
         removeCanvasListeners();
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(modifierWatcher);
         startPoint = null;
         endPoint = null;
+        shiftDown = false;
+        altDown = false;
         if (canvas != null) {
             canvas.setCursor(Cursor.getDefaultCursor());
         }
     }
-
-    public void setColor(Color color) {
-        currentColor = color;
-    }
 }
-

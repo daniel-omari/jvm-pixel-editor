@@ -24,7 +24,9 @@ dark FlatLaf themes.
   chosen opacity so overlapping segments don't darken at the joints
 - Pencil: hard-edged, size up to 200 px, with opacity
 - Eraser: erases to transparency, size up to 400 px
-- Shape: rectangle, circle, line, triangle, pentagon, hexagon, with stroke width
+- Shape: rectangle, circle, line, triangle, pentagon, hexagon, with stroke width.
+  Shift for regular shapes and 45-degree lines, Alt to draw from the centre,
+  a guide box and a live size readout while dragging
 - Text: any installed font, adjustable size and style
 - Eyedropper with a loupe magnifier; flood fill
 

@@ -203,7 +203,11 @@ public class Help {
                     + "<p><b>Shapes</b>: Rectangle, Circle, Line, Triangle, Pentagon, Hexagon.</p>"
                     + "<ul>"
                     + "<li>Choose the shape and set the <b>stroke width</b>.</li>"
-                    + "<li>Drag on the canvas to draw it in the current colour on the active layer.</li>"
+                    + "<li>Drag from one corner to the opposite corner. A dashed box shows the area you are sizing, "
+                    + "and a label next to the cursor shows the exact size in pixels.</li>"
+                    + "<li>Hold <b>Shift</b> (or tick <b>Keep proportions</b>) for regular shapes: squares, circles, "
+                    + "equal-sided polygons, and lines snapped to 45 degrees.</li>"
+                    + "<li>Hold <b>Alt</b> (or tick <b>Draw from centre</b>) to grow the shape out from where you pressed.</li>"
                     + "</ul></div></html>";
 
             case "Select":

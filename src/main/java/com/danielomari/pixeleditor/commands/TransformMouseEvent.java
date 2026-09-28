@@ -30,16 +30,4 @@ public class TransformMouseEvent {
                 e.getButton()
         );
     }
-
-    // NOTE: legacy helper used only by ShapeTool. It applies zoom but NOT the
-    // centering offset, so it sits on a different (inconsistent) coordinate path
-    // from screenToImage. Replace it with CanvasPanel.screenToImage when the
-    // canvas is decoupled from the window size.
-    public static Point transformPoint(Point p) {
-        double scaleFactor = CanvasPanel.getInstance().getZoom();
-        return new Point(
-                (int) (p.x / scaleFactor),
-                (int) (p.y / scaleFactor)
-        );
-    }
 }

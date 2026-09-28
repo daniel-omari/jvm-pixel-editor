@@ -513,6 +513,14 @@ public class MenuBars {
         JSlider stroke = new JSlider(1, 30, shapeTool.getStrokeWidth());
         stroke.addChangeListener(e -> shapeTool.setStrokeWidth(stroke.getValue()));
         panel.add(labeledField("Stroke", stroke));
+
+        // Also available while dragging: hold Shift / Alt.
+        JCheckBox keep = new JCheckBox("Keep proportions (Shift)", shapeTool.isKeepProportions());
+        keep.addActionListener(e -> shapeTool.setKeepProportions(keep.isSelected()));
+        panel.add(keep);
+        JCheckBox centre = new JCheckBox("Draw from centre (Alt)", shapeTool.isDrawFromCenter());
+        centre.addActionListener(e -> shapeTool.setDrawFromCenter(centre.isSelected()));
+        panel.add(centre);
         showToolDialog("Shape", anchor, panel);
     }
 
