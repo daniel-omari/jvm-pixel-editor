@@ -6,4 +6,10 @@ public interface Command {
 
     void undo();
     void redo();
+
+    // True when the action turned out to change nothing (e.g. a click outside
+    // the canvas). The CommandManager skips these so undo never "does nothing".
+    default boolean isNoOp() {
+        return false;
+    }
 }
