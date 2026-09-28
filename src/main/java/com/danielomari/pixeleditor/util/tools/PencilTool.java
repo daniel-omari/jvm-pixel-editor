@@ -3,6 +3,7 @@ package com.danielomari.pixeleditor.util.tools;
 import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.commands.Drawcommand;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
+import com.danielomari.pixeleditor.util.Symmetry;
 
 import java.awt.*;
 import java.awt.event.MouseEvent;
@@ -31,7 +32,7 @@ public class PencilTool implements Tool {
         // zoomed, so the buffer draws at (0, 0).
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, clampOpacity()));
-        g2.drawImage(strokeBuffer, 0, 0, null);
+        Symmetry.drawMirrored(g2, strokeBuffer); // plus its reflections when Mirror is on
         g2.dispose();
     };
 
@@ -72,7 +73,7 @@ public class PencilTool implements Tool {
 
         Graphics2D lg = canvas.getCanvasImage().createGraphics();
         lg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, clampOpacity()));
-        lg.drawImage(strokeBuffer, 0, 0, null);
+        lg.drawImage(Symmetry.mirrored(strokeBuffer), 0, 0, null);
         lg.dispose();
 
         canvas.removePaintListener(previewListener);

@@ -1,26 +1,41 @@
 package com.danielomari.pixeleditor.ui;
 
+import com.danielomari.pixeleditor.util.Configuration;
+import com.danielomari.pixeleditor.util.Palettes;
 import com.danielomari.pixeleditor.util.tools.ColorTool;
+import com.formdev.flatlaf.FlatClientProperties;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
 /**
  * Photoshop-style Colour dock (top-right): an HSV picker (saturation/value
  * square + hue bar) as the main control, plus the current colour, recent
- * colours, and a custom picker. Choosing a colour sets the current drawing
- * colour for every tool, and the panel stays in sync with the eyedropper.
+ * colours, a custom picker and a palette (which can be loaded from a Lospec
+ * .hex file and is remembered between sessions). Choosing a colour sets the
+ * current drawing colour for every tool, and the panel stays in sync with the
+ * eyedropper.
  */
 public class ColourPanel extends JPanel {
     private final JPanel currentSwatch = new JPanel();
     private final JPanel recentRow = new JPanel(new GridLayout(1, 6, 2, 2));
     private final HsvPicker picker;
+
+    private static final String PALETTE_KEY = "ui.palette";
+    private static final int PALETTE_COLUMNS = 10;
+    private final JPanel paletteGrid = new JPanel(new GridLayout(0, PALETTE_COLUMNS, 2, 2));
+    private final List<Color> palette = new ArrayList<>();
 
     public ColourPanel() {
         setLayout(new BorderLayout(0, 6));
@@ -35,7 +50,8 @@ public class ColourPanel extends JPanel {
                 () -> ColorTool.pickColor(ColorTool.getColor()));
         add(picker, BorderLayout.CENTER);
 
-        JPanel south = new JPanel(new BorderLayout(0, 6));
+        JPanel south = new JPanel();
+        south.setLayout(new BoxLayout(south, BoxLayout.Y_AXIS));
 
         JPanel row = new JPanel(new BorderLayout(6, 0));
         currentSwatch.setPreferredSize(new Dimension(48, 28));
@@ -49,14 +65,21 @@ public class ColourPanel extends JPanel {
         custom.setFocusable(false);
         custom.addActionListener(e -> chooseCustom());
         row.add(custom, BorderLayout.CENTER);
-        south.add(row, BorderLayout.NORTH);
+        row.setAlignmentX(LEFT_ALIGNMENT);
+        south.add(row);
+        south.add(Box.createVerticalStrut(6));
 
         JPanel recentWrap = new JPanel(new BorderLayout(0, 2));
         JLabel rl = new JLabel("Recent");
         rl.setFont(rl.getFont().deriveFont(11f));
         recentWrap.add(rl, BorderLayout.NORTH);
         recentWrap.add(recentRow, BorderLayout.CENTER);
-        south.add(recentWrap, BorderLayout.SOUTH);
+        recentWrap.setAlignmentX(LEFT_ALIGNMENT);
+        south.add(recentWrap);
+        south.add(Box.createVerticalStrut(6));
+        JComponent paletteSection = buildPaletteSection();
+        paletteSection.setAlignmentX(LEFT_ALIGNMENT);
+        south.add(paletteSection);
 
         add(south, BorderLayout.SOUTH);
 
@@ -88,14 +111,141 @@ public class ColourPanel extends JPanel {
         recentRow.repaint();
     }
 
+    // ---- palette ----
+
+    // "Palette" header with + / Import / Reset, above a scrollable swatch grid.
+    private JComponent buildPaletteSection() {
+        JPanel section = new JPanel(new BorderLayout(0, 2));
+
+        JPanel header = new JPanel(new BorderLayout());
+        JLabel title = new JLabel("Palette");
+        title.setFont(title.getFont().deriveFont(11f));
+        header.add(title, BorderLayout.WEST);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+        actions.add(smallButton("+", "Add the current colour to the palette", e -> addToPalette(ColorTool.getColor())));
+        actions.add(smallButton("Import", "Load a Lospec .hex palette", e -> importPalette()));
+        actions.add(smallButton("Reset", "Restore the default palette", e -> setPalette(Palettes.fromConfig(Palettes.DEFAULT))));
+        header.add(actions, BorderLayout.EAST);
+        section.add(header, BorderLayout.NORTH);
+
+        JScrollPane scroll = new JScrollPane(paletteGrid,
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        scroll.setPreferredSize(new Dimension(190, 4 * 18 + 6)); // four rows, then scroll
+        section.add(scroll, BorderLayout.CENTER);
+
+        String saved = Configuration.getInstance().getString(PALETTE_KEY, Palettes.DEFAULT);
+        List<Color> loaded = Palettes.fromConfig(saved);
+        palette.addAll(loaded.isEmpty() ? Palettes.fromConfig(Palettes.DEFAULT) : loaded);
+        rebuildPalette();
+        return section;
+    }
+
+    private static JButton smallButton(String text, String tip, java.awt.event.ActionListener action) {
+        JButton b = new JButton(text);
+        b.setToolTipText(tip);
+        b.setFocusable(false);
+        b.setMargin(new Insets(0, 4, 0, 4));
+        b.setFont(b.getFont().deriveFont(11f));
+        b.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        b.addActionListener(action);
+        return b;
+    }
+
+    private void rebuildPalette() {
+        paletteGrid.removeAll();
+        for (Color c : palette) {
+            JComponent sw = swatch(c);
+            sw.setPreferredSize(new Dimension(16, 16));
+            sw.addMouseListener(new MouseAdapter() {
+                @Override public void mousePressed(MouseEvent e) {
+                    if (SwingUtilities.isRightMouseButton(e)) {
+                        JPopupMenu menu = new JPopupMenu();
+                        JMenuItem remove = new JMenuItem("Remove from palette");
+                        remove.addActionListener(a -> {
+                            palette.remove(c);
+                            savePalette();
+                        });
+                        menu.add(remove);
+                        menu.show(sw, e.getX(), e.getY());
+                    }
+                }
+            });
+            paletteGrid.add(sw);
+        }
+        // Pad short palettes so swatches keep their size in the grid.
+        for (int i = palette.size(); i < PALETTE_COLUMNS; i++) {
+            JPanel empty = new JPanel();
+            empty.setOpaque(false);
+            paletteGrid.add(empty);
+        }
+        paletteGrid.revalidate();
+        paletteGrid.repaint();
+    }
+
+    private void addToPalette(Color c) {
+        if (!palette.contains(c)) {
+            palette.add(c);
+            savePalette();
+        }
+    }
+
+    private void setPalette(List<Color> colours) {
+        palette.clear();
+        palette.addAll(colours);
+        savePalette();
+    }
+
+    private void savePalette() {
+        Configuration config = Configuration.getInstance();
+        config.putString(PALETTE_KEY, Palettes.toConfig(palette));
+        config.save();
+        rebuildPalette();
+    }
+
+    // Load a Lospec .hex palette (one RRGGBB colour per line).
+    private void importPalette() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Import Palette");
+        FileNameExtensionFilter hex = new FileNameExtensionFilter("Lospec palette (*.hex)", "hex");
+        chooser.addChoosableFileFilter(hex);
+        chooser.setFileFilter(hex);
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        File file = chooser.getSelectedFile();
+        List<Color> colours;
+        try {
+            colours = Palettes.parseHex(Files.readAllLines(file.toPath()));
+        } catch (IOException ex) {
+            colours = new ArrayList<>();
+        }
+        if (colours.isEmpty()) {
+            JOptionPane.showMessageDialog(this,
+                    "No colours found in \"" + file.getName() + "\".\n"
+                            + "A .hex palette has one colour per line, e.g. ff0044.",
+                    "Import Palette", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        setPalette(colours);
+    }
+
     private JComponent recentSwatch(Color colour) {
+        JComponent sw = swatch(colour);
+        sw.setPreferredSize(new Dimension(16, 16));
+        return sw;
+    }
+
+    // A clickable colour square with its hex value as a tooltip.
+    private JComponent swatch(Color colour) {
         JPanel sw = new JPanel();
         sw.setBackground(colour);
         sw.setBorder(new LineBorder(new Color(0, 0, 0, 60)));
         sw.setPreferredSize(new Dimension(16, 16));
         sw.setToolTipText(String.format("#%02X%02X%02X", colour.getRed(), colour.getGreen(), colour.getBlue()));
         sw.addMouseListener(new MouseAdapter() {
-            @Override public void mousePressed(MouseEvent e) { ColorTool.pickColor(colour); }
+            @Override public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) ColorTool.pickColor(colour);
+            }
         });
         return sw;
     }
