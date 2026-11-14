@@ -1,5 +1,7 @@
 # Pixel-Based Graphics Editor
 
+[![CI](https://github.com/daniel-omari/jvm-pixel-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/daniel-omari/jvm-pixel-editor/actions/workflows/ci.yml)
+
 A desktop raster / pixel-art editor built in **Java 17 (Swing) with a Kotlin
 layer engine**. Full layer support, a rich drawing toolset with per-tool
 settings, command-pattern undo/redo, zoom-to-cursor navigation, and a native
@@ -7,8 +9,6 @@ layered project format, all in one self-contained desktop app with light and
 dark FlatLaf themes.
 
 ![Editing a layered pixel-art scene: layer toggles, eyedropper, brush and eraser](assets/demo.gif)
-
-<!-- optional later: stills of the HSV picker and selection tool in assets/ -->
 
 ## Features
 
@@ -130,6 +130,7 @@ with no extra tooling.
   operations, compositing, resize), shape geometry and live-shape
   transforms, mirror drawing, palette parsing, the flood fill, and
   undo history / unsaved-changes tracking, without needing a display.
+  GitHub Actions builds the project and runs the suite on every push.
 
 ## What I'd do next
 
