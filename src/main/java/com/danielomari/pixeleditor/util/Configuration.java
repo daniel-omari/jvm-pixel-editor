@@ -1,63 +1,59 @@
 package com.danielomari.pixeleditor.util;
 
-import java.io.*;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Properties;
 
-
-// Loads and saves persistent settings (editor.properties), e.g. panel sizes and first-run flags.
+/**
+ * User settings (theme, panel sizes, palette, first-run flags), kept in
+ * ~/.pixeleditor/editor.properties. That folder doesn't depend on the working
+ * directory, so settings behave the same from Gradle, a bare JAR or the installed app.
+ *
+ * Settings are a convenience, never a reason to stop the editor: if the file can't be
+ * read the defaults are used, and if it can't be written the change just lasts until exit.
+ */
 public final class Configuration {
-    private static Configuration instance;
-    public Properties properties = new Properties();
+    private static final String FILE_NAME = "editor.properties";
 
+    private static Configuration instance;
+    private final Properties properties = new Properties();
 
     private Configuration() {
-        try {
-            File filePath = new File(getConfiguration(), "editor.properties"); // If the file is missing its created.
-            if(filePath.exists() && filePath.isFile()) {
-                InputStream stream = new FileInputStream(filePath);
-                properties.load(stream);
-                stream.close();}
-        } catch (Exception e) {
-            // Log the error
+        File file = settingsFile();
+        if (!file.isFile()) {
+            return; // first run: nothing saved yet
+        }
+        try (InputStream in = new FileInputStream(file)) {
+            properties.load(in);
+        } catch (IOException | IllegalArgumentException e) {
+            // Unreadable or corrupt: start from the defaults.
+            properties.clear();
         }
     }
 
-    // Per-user settings folder (~/.pixeleditor). Independent of the working
-    // directory, so it works the same from Gradle, a bare JAR, or a packaged
-    // install - and keeps runtime settings out of the source tree.
-    private File getConfiguration() {
-        File dir = new File(System.getProperty("user.home"), ".pixeleditor");
-        if (!dir.exists()) {
-            dir.mkdirs();
+    public static synchronized Configuration getInstance() {
+        if (instance == null) {
+            instance = new Configuration();
         }
-        return dir;
+        return instance;
     }
 
-    private void updateConfiguration() {
-        // Using getConfiguration() to get the configuration folder path and then adding the properties file name.
-        File filePath = new File(getConfiguration(), "editor.properties");
-        try {
-            properties.store(new FileOutputStream(filePath), "Updated successfully!");
-        } catch (IOException e) {
-            throw new RuntimeException("Error occurred when updating the configuration:", e);
-        }
+    private static File settingsFile() {
+        return new File(new File(System.getProperty("user.home"), ".pixeleditor"), FILE_NAME);
     }
 
-
-    public Boolean is(String key, Boolean defaultValue) {
-        return getValue(key, defaultValue);
-    } // Getter of GetValue - there may be a better way to handle this..
-
-    private Boolean getValue(String key, Boolean defaultValue) {
-        // Get the value of the boolean, it may be beneficial to change this to handle more than just booleans...
-        return Boolean.parseBoolean(properties.getProperty(key, defaultValue.toString()));
+    public boolean is(String key, boolean defaultValue) {
+        return Boolean.parseBoolean(properties.getProperty(key, String.valueOf(defaultValue)));
     }
 
-    public void getUpdatedConfiguration() { // Getter
-        updateConfiguration();
+    public void putBoolean(String key, boolean value) {
+        properties.setProperty(key, String.valueOf(value));
     }
 
-    // String settings (e.g. the selected UI theme).
     public String getString(String key, String defaultValue) {
         return properties.getProperty(key, defaultValue);
     }
@@ -66,7 +62,6 @@ public final class Configuration {
         properties.setProperty(key, value);
     }
 
-    // Integer settings (e.g. saved panel divider positions).
     public int getInt(String key, int defaultValue) {
         try {
             return Integer.parseInt(properties.getProperty(key, String.valueOf(defaultValue)));
@@ -79,32 +74,18 @@ public final class Configuration {
         properties.setProperty(key, String.valueOf(value));
     }
 
-    // Persist the current properties to disk (non-fatal if it can't be written).
-    public void save() {
-        try {
-            updateConfiguration();
-        } catch (RuntimeException e) {
-            // ignore: settings just won't persist this time
+    /** Writes the settings to disk. Returns false if they couldn't be saved. */
+    public boolean save() {
+        File file = settingsFile();
+        File folder = file.getParentFile();
+        if (!folder.isDirectory() && !folder.mkdirs()) {
+            return false;
         }
-    }
-
-
-    public static Configuration getInstance() {
-        if (instance == null) {
-            instance = new Configuration();
+        try (OutputStream out = new FileOutputStream(file)) {
+            properties.store(out, "Pixel Editor settings");
+            return true;
+        } catch (IOException e) {
+            return false;
         }
-        return instance;
-    }
-
-    public void updateUI() {
-        // Update the UI
-        javax.swing.SwingUtilities.invokeLater(() -> {
-            // Changes each window to the updated UI
-            for (java.awt.Window window : java.awt.Window.getWindows()) {
-                javax.swing.SwingUtilities.updateComponentTreeUI(window);
-                window.revalidate();
-                window.repaint();
-            }
-        });
     }
 }

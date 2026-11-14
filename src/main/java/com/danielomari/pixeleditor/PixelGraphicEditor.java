@@ -112,12 +112,8 @@ public class PixelGraphicEditor {
                 Timer timer = new Timer(500, e -> MenuBars.getInstance().showHelpDocumentation());
                 timer.setRepeats(false);
                 timer.start();
-                config.properties.setProperty("help.shown", "true");
-                try {
-                    config.getUpdatedConfiguration();
-                } catch (RuntimeException ex) {
-                    // Non-fatal: if the flag can't be saved, help simply shows again next launch.
-                }
+                config.putBoolean("help.shown", true);
+                config.save(); // if this fails, help simply shows again next launch
             }
 
             // Restore saved panel sizes (or sensible defaults), then persist future changes.

@@ -488,7 +488,7 @@ public class CanvasPanel extends JPanel {
     public void setGridEnabled(boolean enabled) {
         gridEnabled = enabled;
         com.danielomari.pixeleditor.util.Configuration.getInstance()
-                .putString("ui.grid", String.valueOf(enabled));
+                .putBoolean("ui.grid", enabled);
         com.danielomari.pixeleditor.util.Configuration.getInstance().save();
         repaint();
     }
