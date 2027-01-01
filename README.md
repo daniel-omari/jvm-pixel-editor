@@ -137,7 +137,7 @@ with no extra tooling.
   (the round trip, and refusing damaged ones), and undo history / unsaved-changes tracking, without needing a display.
   GitHub Actions builds the project and runs the suite on every push.
 
-## What I'd do next
+## Future update plans
 
 - Make layer opacity and visibility undoable too
 - An application icon for the packaged build
