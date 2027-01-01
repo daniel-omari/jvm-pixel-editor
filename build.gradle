@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'com.danielomari.pixeleditor'
-version = '1.2.0-SNAPSHOT'
+version = '1.2.0'
 
 repositories {
     mavenCentral()
@@ -49,8 +49,8 @@ jar {
 }
 
 // Collect the app jar plus every runtime dependency (FlatLaf, Kotlin stdlib)
-// into one folder for jpackage to bundle.
-tasks.register('prepareJpackageInput', Copy) {
+// into one folder for jpackage to bundle. Sync also clears jars from older builds.
+tasks.register('prepareJpackageInput', Sync) {
     dependsOn jar
     from(jar.archiveFile)
     from(configurations.runtimeClasspath)
