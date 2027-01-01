@@ -1,6 +1,7 @@
 package com.danielomari.pixeleditor.util;
 
 import com.danielomari.pixeleditor.commands.CommandManager;
+import com.danielomari.pixeleditor.layers.Layer;
 import com.danielomari.pixeleditor.ui.CanvasPanel;
 
 import javax.imageio.ImageIO;
@@ -13,6 +14,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
 
 // Exports the flattened document to a standard image file (PNG keeps
 // transparency; JPEG/BMP are flattened onto white).
@@ -52,6 +54,12 @@ public class Save {
         return write(file, format);
     }
 
+    // An image file has no layers, so one layer at full opacity is all it can hold.
+    public static boolean imageHoldsEverything() {
+        List<Layer> layers = CanvasPanel.getInstance().getLayers().layers();
+        return layers.size() == 1 && layers.get(0).getVisible() && layers.get(0).getOpacity() == 1f;
+    }
+
     private static boolean write(File file, String format) {
         CanvasPanel.getInstance().commitFloatingEdits(); // include a live shape / floating selection
         BufferedImage image = renderForSave(format);
@@ -66,7 +74,10 @@ public class Save {
             return false;
         }
         lastSavedFile = file;
-        CommandManager.getInstance().markSaved();
+        // Exporting a picture doesn't save the project, or layers it can't hold.
+        if (Project.getLastProjectFile() == null && imageHoldsEverything()) {
+            CommandManager.getInstance().markSaved();
+        }
         return true;
     }
 

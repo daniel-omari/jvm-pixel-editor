@@ -1,19 +1,19 @@
 plugins {
     id 'java'
     id 'application'
-    id 'org.jetbrains.kotlin.jvm' version '2.0.21'
+    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
 }
 
 group = 'com.danielomari.pixeleditor'
-version = '1.1.0-SNAPSHOT'
+version = '1.2.0'
 
 repositories {
     mavenCentral()
 }
 
 dependencies {
-    implementation group: 'com.formdev', name: 'flatlaf', version: '3.4.1'
-    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    implementation group: 'com.formdev', name: 'flatlaf', version: '3.8.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -49,8 +49,8 @@ jar {
 }
 
 // Collect the app jar plus every runtime dependency (FlatLaf, Kotlin stdlib)
-// into one folder for jpackage to bundle.
-tasks.register('prepareJpackageInput', Copy) {
+// into one folder for jpackage to bundle. Sync also clears jars from older builds.
+tasks.register('prepareJpackageInput', Sync) {
     dependsOn jar
     from(jar.archiveFile)
     from(configurations.runtimeClasspath)

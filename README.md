@@ -15,7 +15,8 @@ dark FlatLaf themes.
 **Layers** (Kotlin engine)
 - Add, delete, duplicate, merge down, reorder (buttons or drag-and-drop)
 - Per-layer opacity and visibility, inline rename, right-click context menu
-- Tools always draw on the active layer; structural operations are undoable
+- Tools always draw on the active layer; adding, deleting, duplicating, merging, reordering
+  and renaming layers can all be undone
 - Text lives on its own re-editable layer
 
 **Drawing tools**, each with its own settings panel
@@ -59,6 +60,8 @@ dark FlatLaf themes.
 - Native **`.pxe` project format**: a ZIP of one PNG per layer plus a manifest,
   round-tripping the full layer stack (order, names, opacity, visibility)
 - Import PNG/JPEG/BMP/GIF; export flattened PNG/JPEG/BMP
+- Ctrl+S saves the open project. A new drawing is saved as an image, or as a project once
+  it has layers that an image would flatten
 - Unsaved-changes tracking: the title bar shows `*`, and Exit, the window's close
   button, New and Open Project all offer Save / Don't Save / Cancel
 - Custom canvas sizes with presets, and optional auto-save
@@ -110,8 +113,9 @@ with no extra tooling.
 | Shape / Select / Zoom / Text | S / C / Z / T |
 | Select all / Deselect | Ctrl+A / Esc |
 | Undo / Redo | Ctrl+Z / Ctrl+Y |
-| Save (project if open, else image) / Save Image As | Ctrl+S / Ctrl+Shift+S |
-| New / Open Image | Ctrl+N / Ctrl+O |
+| Save / Save Image As | Ctrl+S / Ctrl+Shift+S |
+| New / Insert Image | Ctrl+N / Ctrl+O |
+| Pixel grid | G |
 | Help / Exit | Ctrl+H / Ctrl+Q |
 
 ## Architecture notes
@@ -120,7 +124,8 @@ with no extra tooling.
   is the drawing surface, so every tool and command operates on it unchanged.
   Rendering composites visible layers bottom-to-top over a checkerboard.
 - **Undo/redo:** command pattern (`commands/`), covering pixel edits and
-  structural layer operations (delete, duplicate, merge, resize, rotate).
+  layer operations (add, delete, duplicate, merge, reorder, rename, resize,
+  rotate).
   Pixel edits keep only the rectangle that actually changed, and history is
   capped at 100 steps, so memory stays small on large canvases. The same
   history drives unsaved-changes tracking (a save point in the undo stack).
@@ -128,14 +133,13 @@ with no extra tooling.
   folds zoom, pan, and centering, shared by the renderer and all tools.
 - **Tests:** a headless JUnit 5 suite covers the layer engine (stack
   operations, compositing, resize), shape geometry and live-shape
-  transforms, mirror drawing, palette parsing, the flood fill, and
-  undo history / unsaved-changes tracking, without needing a display.
+  transforms, mirror drawing, palette parsing, the flood fill, `.pxe` files
+  (the round trip, and refusing damaged ones), and undo history / unsaved-changes tracking, without needing a display.
   GitHub Actions builds the project and runs the suite on every push.
 
 ## What I'd do next
 
-- Make layer add / reorder / rename undoable too, and test the `.pxe`
-  round-trip (needs the file dialogs factored out of `Project`)
+- Make layer opacity and visibility undoable too
 - An application icon for the packaged build
 - Per-layer blend modes (multiply, screen, overlay)
 - Selection transforms beyond rotate (free scale, skew)

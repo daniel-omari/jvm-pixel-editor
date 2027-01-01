@@ -28,7 +28,8 @@ public class AutomaticSave {
         // Leave a selection that's being moved alone; try again next time.
         if (SelectTool.getInstance().getselectedContent() != null) return;
         if (ShapeTool.hasPending()) return; // or a shape that's still being adjusted
-        if (Project.getLastProjectFile() != null || Save.getLastSavedFile() != null) {
+        if (Project.getLastProjectFile() != null
+                || (Save.getLastSavedFile() != null && Save.imageHoldsEverything())) {
             FileActions.save();
         }
     }

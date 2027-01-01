@@ -38,10 +38,13 @@ public final class FileActions {
         new InsertTool().insert();
     }
 
-    // Ctrl+S: save the project if one is open, otherwise the image file
-    // (asking where on the first save). Returns false if cancelled or failed.
+    // Ctrl+S: save the project if one is open. A new document is saved as an
+    // image, or as a project once it has layers that an image would flatten.
+    // Asks where on the first save. Returns false if cancelled or failed.
     public static boolean save() {
-        if (Project.getLastProjectFile() != null) return Project.saveProjectQuietly();
+        if (Project.getLastProjectFile() != null || !Save.imageHoldsEverything()) {
+            return Project.saveProjectQuietly();
+        }
         return Save.saveImage();
     }
 

@@ -85,6 +85,26 @@ class CommandManagerTest {
         assertFalse(manager.isDirty(), "undoing back to the save point is clean again");
     }
 
+    // The saved state can drop off the far end of the capped history.
+    @Test
+    void undoingEverythingAfterALongSessionIsStillDirty() {
+        for (int i = 0; i < 101; i++) manager.executeCommand(step("s" + i));
+        while (manager.canUndo()) manager.undo();
+        assertTrue(manager.isDirty(), "the first step can't be undone any more");
+    }
+
+    @Test
+    void theSavePointSurvivesAsLongAsItCanBeReached() {
+        manager.executeCommand(step("saved"));
+        manager.markSaved();
+        for (int i = 0; i < 100; i++) manager.executeCommand(step("s" + i));
+        while (manager.canUndo()) manager.undo();
+        assertFalse(manager.isDirty(), "100 steps lead exactly back to the save");
+        for (int i = 0; i < 101; i++) manager.executeCommand(step("t" + i));
+        while (manager.canUndo()) manager.undo();
+        assertTrue(manager.isDirty(), "101 don't");
+    }
+
     // Placing a live shape swaps its adjustment steps for one step.
     @Test
     void dropTrailingRemovesMatchingStepsFromTheTopAndFromRedo() {
