@@ -24,7 +24,7 @@ public class CommandManager {
     private final Deque<Command> undoStack = new ArrayDeque<>();
     private final Deque<Command> redoStack = new ArrayDeque<>();
     private final List<Runnable> listeners = new ArrayList<>();
-    private Command savePoint = null;   // newest command at the last save
+    private Command savePoint = null;   // newest command at the last save, null if there was none
     private boolean forcedDirty = false;
 
     private CommandManager() {
@@ -41,9 +41,18 @@ public class CommandManager {
     public void executeCommand(Command command) {
         if (command == null || command.isNoOp()) return;
         undoStack.push(command);
-        while (undoStack.size() > MAX_HISTORY) undoStack.removeLast();
+        while (undoStack.size() > MAX_HISTORY) forgetOldest();
         redoStack.clear();
         fireChanged();
+    }
+
+    // A null savePoint means the bottom of the history, which moves up when the
+    // oldest step goes. If that step came after the save, nothing can lead back
+    // to the saved state any more.
+    private void forgetOldest() {
+        Command oldest = undoStack.removeLast();
+        if (savePoint == null) forcedDirty = true;
+        else if (savePoint == oldest) savePoint = null;
     }
 
     public void undo() {

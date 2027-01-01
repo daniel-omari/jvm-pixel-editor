@@ -111,6 +111,14 @@ class LayerStack(var width: Int, var height: Int) {
         activeIndex = dest
     }
 
+    /** Put the same document's layers in a given order (used by undo). */
+    fun arrange(order: List<Layer>, active: Int) {
+        if (order.isEmpty()) return
+        items.clear()
+        items.addAll(order)
+        activeIndex = active.coerceIn(0, items.size - 1)
+    }
+
     /** Replace the whole stack with the given layers (used when opening a .pxe
      *  project). Keeps at least one layer and clamps the active index. */
     fun loadFrom(w: Int, h: Int, newLayers: List<Layer>, newActive: Int) {

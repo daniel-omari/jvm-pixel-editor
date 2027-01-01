@@ -110,9 +110,9 @@ public class Help {
                     + "<p>The editor separates <b>flattened images</b> (for sharing / other apps) from <b>projects</b> (which keep your layers).</p>"
                     + "<ul>"
                     + "<li><b>New</b>: start a fresh blank document (Ctrl + N).</li>"
-                    + "<li><b>Open Image</b>: bring a PNG / JPEG / BMP / GIF onto the active layer as a movable selection (Ctrl + O).</li>"
+                    + "<li><b>Insert Image</b>: bring a PNG / JPEG / BMP / GIF onto the active layer as a movable selection (Ctrl + O).</li>"
                     + "<li><b>Open Project</b>: open a <b>.pxe</b> project, restoring every layer.</li>"
-                    + "<li><b>Save Image</b>: export the flattened picture. <b>Ctrl + S</b> saves the open project if there is one, otherwise the image.</li>"
+                    + "<li><b>Save Image</b>: export the flattened picture. <b>Ctrl + S</b> saves the open project if there is one, otherwise the image (or a new project once there are several layers).</li>"
                     + "<li><b>Save Image As</b>: export to a chosen format / location (Ctrl + Shift + S).</li>"
                     + "<li><b>Save Project</b>: save a <b>.pxe</b> project that preserves all layers, names, opacity and visibility so you can keep editing later.</li>"
                     + "</ul>"
@@ -125,7 +125,7 @@ public class Help {
                     + "<h3>Undo</h3>"
                     + "<ul>"
                     + "<li>Reverts the last action (<b>Ctrl + Z</b>).</li>"
-                    + "<li>Covers strokes, shapes, text, fills, selections, and layer delete / duplicate / merge.</li>"
+                    + "<li>Covers strokes, shapes, text, fills, selections, and adding, deleting, duplicating, merging, reordering or renaming layers.</li>"
                     + "<li>While a new shape is still live, each move / resize / rotate is its own step.</li>"
                     + "<li>The history keeps the last 100 steps.</li>"
                     + "</ul></div></html>";
@@ -296,7 +296,7 @@ public class Help {
                     + "<li>Drag the <b>&#8801;</b> grip to reorder.</li>"
                     + "<li><b>Right-click</b> a layer for Duplicate / Merge Down / Rename / Delete.</li>"
                     + "</ul>"
-                    + "<p>All layer changes are undoable with <b>Ctrl + Z</b>.</p>"
+                    + "<p>Adding, deleting, duplicating, merging, reordering and renaming layers can all be undone with <b>Ctrl + Z</b>.</p>"
                     + "</div></html>";
 
             case "Keybinds":
@@ -306,10 +306,10 @@ public class Help {
                     + "<ul>"
                     + "<li><b>Ctrl + Z</b> - Undo</li>"
                     + "<li><b>Ctrl + Y</b> - Redo</li>"
-                    + "<li><b>Ctrl + S</b> - Save (project if open, otherwise image)</li>"
+                    + "<li><b>Ctrl + S</b> - Save (project if open or layered, otherwise image)</li>"
                     + "<li><b>Ctrl + Shift + S</b> - Save Image As</li>"
                     + "<li><b>Ctrl + N</b> - New File</li>"
-                    + "<li><b>Ctrl + O</b> - Open Image</li>"
+                    + "<li><b>Ctrl + O</b> - Insert Image</li>"
                     + "<li><b>Ctrl + A</b> - Select All</li>"
                     + "<li><b>Esc</b> - Deselect</li>"
                     + "<li><b>Ctrl + H</b> - Help</li>"

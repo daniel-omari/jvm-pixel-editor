@@ -3,10 +3,13 @@ package com.danielomari.pixeleditor.ui;
 import com.danielomari.pixeleditor.layers.Layer;
 import com.danielomari.pixeleditor.layers.LayerStack;
 import com.danielomari.pixeleditor.util.tools.SelectTool;
+import com.danielomari.pixeleditor.commands.ArrangeLayersCommand;
+import com.danielomari.pixeleditor.commands.Command;
 import com.danielomari.pixeleditor.commands.CommandManager;
 import com.danielomari.pixeleditor.commands.DeleteLayerCommand;
 import com.danielomari.pixeleditor.commands.DuplicateLayerCommand;
 import com.danielomari.pixeleditor.commands.MergeDownCommand;
+import com.danielomari.pixeleditor.commands.RenameLayerCommand;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -119,12 +122,18 @@ public class LayersPanel extends JPanel {
         canvas.commitFloatingEdits();
     }
 
-    // A layer change that isn't an undo step (add / reorder): settle the
-    // selection, apply it, flag unsaved changes and refresh.
+    // Add or reorder layers as one undo step, settling the selection first.
     private void structural(Runnable change) {
         settleSelection();
-        change.run();
-        CommandManager.getInstance().markDirty();
+        perform(new ArrangeLayersCommand(stack, change, this::refreshAll));
+    }
+
+    private void perform(Command command) {
+        command.execute();
+        CommandManager.getInstance().executeCommand(command);
+    }
+
+    private void refreshAll() {
         refresh();
         canvas.repaint();
     }
@@ -358,10 +367,7 @@ public class LayersPanel extends JPanel {
         if (!renaming) return; // Enter + focus-loss can both fire; only act once
         renaming = false;
         String n = field.getText().trim();
-        if (!n.isEmpty() && !n.equals(layer.getName())) {
-            layer.setName(n);
-            CommandManager.getInstance().markDirty();
-        }
+        if (!n.isEmpty()) perform(new RenameLayerCommand(layer, n, this::refresh));
         refresh();
     }
 
@@ -387,9 +393,7 @@ public class LayersPanel extends JPanel {
     private void rename(Layer layer) {
         String n = JOptionPane.showInputDialog(this, "Layer name:", layer.getName());
         if (n != null && !n.trim().isEmpty()) {
-            layer.setName(n.trim());
-            CommandManager.getInstance().markDirty();
-            refresh();
+            perform(new RenameLayerCommand(layer, n.trim(), this::refresh));
         }
     }
 }

@@ -39,13 +39,13 @@ public class HorizontalButtons {
         menu.show(button, 0, button.getHeight());
     }
 
-    // "Open Image" / "Save Image" work on flattened pictures (PNG/JPEG/BMP);
+    // "Insert Image" / "Save Image" work on flattened pictures (PNG/JPEG/BMP);
     // "Open Project" / "Save Project" use the native .pxe format with all layers.
     public void getFileButton(AbstractButton button) {
         JPopupMenu menu = new JPopupMenu();
         menu.add(item("New", e -> FileActions.newDocument()));
         menu.addSeparator();
-        menu.add(item("Open Image...", e -> FileActions.insertImage()));
+        menu.add(item("Insert Image...", e -> FileActions.insertImage()));
         menu.add(item("Open Project...", e -> FileActions.openProject()));
         menu.addSeparator();
         menu.add(item("Save Image", e -> Save.saveImage()));
@@ -74,8 +74,8 @@ public class HorizontalButtons {
         JComboBox<String> presets = new JComboBox<>(new String[]{
                 "Custom", "800 x 600", "1024 x 768", "1280 x 720", "1920 x 1080", "500 x 500"
         });
-        JSpinner widthSpin = new JSpinner(new SpinnerNumberModel(curW, 1, 5000, 1));
-        JSpinner heightSpin = new JSpinner(new SpinnerNumberModel(curH, 1, 5000, 1));
+        JSpinner widthSpin = new JSpinner(new SpinnerNumberModel(curW, 1, Project.MAX_SIDE, 1));
+        JSpinner heightSpin = new JSpinner(new SpinnerNumberModel(curH, 1, Project.MAX_SIDE, 1));
         presets.addActionListener(e -> {
             String s = (String) presets.getSelectedItem();
             if (s != null && s.contains("x")) {
